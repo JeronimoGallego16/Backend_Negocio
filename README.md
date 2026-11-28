@@ -55,6 +55,12 @@ inclusive, and registration closes after that date. If omitted, registration
 closes when the tournament starts. Withdrawals follow the same status and date
 rules. Bulk registration is not currently supported.
 
+## Sports scenarios
+
+Scenarios and tournament assignments are documented in
+[the scenario-domain guide](./docs/scenarios-domain.md), including the manual
+database migration command.
+
 ## Compile and run the project
 
 ```bash

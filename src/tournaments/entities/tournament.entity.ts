@@ -1,4 +1,5 @@
 import { Registration } from '../../registrations/entities/registration.entity';
+import { TournamentScenario } from '../../tournament-scenarios/entities/tournament-scenario.entity';
 import { Sport } from '../../sports/entities/sport.entity';
 import {
   Column,
@@ -8,6 +9,7 @@ import {
   OneToMany,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+import type { Relation } from 'typeorm';
 
 /**
  * Database entity representing a sports tournament.
@@ -51,4 +53,10 @@ export class Tournament {
   })
   registrations?: Registration[];
 
+  @OneToMany(
+    () => TournamentScenario,
+    (tournamentScenario) => tournamentScenario.tournament,
+    { cascade: false },
+  )
+  tournamentScenarios?: Relation<TournamentScenario[]>;
 }

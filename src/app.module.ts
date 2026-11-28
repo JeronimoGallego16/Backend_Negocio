@@ -34,6 +34,10 @@ import { RegistrationsModule } from './registrations/registrations.module';
 import { PhasesModule } from './phases/phases.module';
 import { TeamSportsModule } from './team-sports/team-sports.module';
 import { GroupsModule } from './groups/groups.module';
+import { Scenario } from './scenarios/entities/scenario.entity';
+import { ScenariosModule } from './scenarios/scenarios.module';
+import { TournamentScenario } from './tournament-scenarios/entities/tournament-scenario.entity';
+import { TournamentScenariosModule } from './tournament-scenarios/tournament-scenarios.module';
 
 @Module({
   imports: [
@@ -64,6 +68,8 @@ import { GroupsModule } from './groups/groups.module';
           Skill,
           PlayerSkill,
           PlayerTeam,
+          Scenario,
+          TournamentScenario,
         ],
         synchronize: false,
       }),
@@ -82,6 +88,8 @@ import { GroupsModule } from './groups/groups.module';
     PhasesModule,
     TeamSportsModule,
     GroupsModule,
+    ScenariosModule,
+    TournamentScenariosModule,
   ],
   controllers: [AppController],
   providers: [

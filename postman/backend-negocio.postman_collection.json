@@ -14,6 +14,9 @@
     { "key": "teamSportAId", "value": "", "type": "string" },
     { "key": "teamSportBId", "value": "", "type": "string" },
     { "key": "tournamentId", "value": "", "type": "string" },
+    { "key": "scenarioId", "value": "", "type": "string" },
+    { "key": "childScenarioId", "value": "", "type": "string" },
+    { "key": "tournamentScenarioId", "value": "", "type": "string" },
     { "key": "groupPhaseId", "value": "", "type": "string" },
     { "key": "finalPhaseId", "value": "", "type": "string" },
     { "key": "groupId", "value": "", "type": "string" },
@@ -184,6 +187,125 @@
           }
         },
         { "name": "DELETE - Eliminar torneo (manual)", "request": { "method": "DELETE", "url": "{{baseUrl}}/tournaments/{{tournamentId}}" } }
+      ]
+    },
+    {
+      "name": "scenarios",
+      "item": [
+        {
+          "name": "POST - Crear escenario principal",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('scenarioId', pm.response.json().scenarioId);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Escenario principal {{runSuffix}}\",\n  \"description\": \"Complejo deportivo de prueba\",\n  \"address\": \"Calle 10 # 20-30\",\n  \"city\": \"Bogota\",\n  \"status\": \"ACTIVE\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/scenarios"
+          }
+        },
+        {
+          "name": "POST - Crear subescenario",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('childScenarioId', pm.response.json().scenarioId);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Cancha secundaria {{runSuffix}}\",\n  \"description\": \"Subespacio dentro del escenario principal\",\n  \"address\": \"Calle 10 # 20-30\",\n  \"city\": \"Bogota\",\n  \"parentScenarioId\": {{scenarioId}},\n  \"status\": \"ACTIVE\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/scenarios"
+          }
+        },
+        { "name": "GET - Listar escenarios", "request": { "method": "GET", "url": "{{baseUrl}}/scenarios" } },
+        { "name": "GET - Consultar escenario principal", "request": { "method": "GET", "url": "{{baseUrl}}/scenarios/{{scenarioId}}" } },
+        { "name": "GET - Consultar subescenario", "request": { "method": "GET", "url": "{{baseUrl}}/scenarios/{{childScenarioId}}" } },
+        {
+          "name": "PATCH - Actualizar escenario principal",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"description\": \"Complejo deportivo actualizado\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/scenarios/{{scenarioId}}"
+          }
+        },
+        {
+          "name": "PATCH - Desactivar subescenario",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"INACTIVE\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/scenarios/{{childScenarioId}}"
+          }
+        },
+        {
+          "name": "POST - Verificar rechazo de escenario inactivo (espera conflicto; manual)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"tournamentId\": {{tournamentId}},\n  \"scenarioId\": {{childScenarioId}}\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/tournament-scenarios"
+          }
+        },
+        {
+          "name": "PATCH - Reactivar subescenario",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"ACTIVE\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/scenarios/{{childScenarioId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "tournament-scenarios",
+      "item": [
+        {
+          "name": "POST - Asignar escenario principal al torneo",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('tournamentScenarioId', pm.response.json().tournamentScenarioId);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"tournamentId\": {{tournamentId}},\n  \"scenarioId\": {{scenarioId}}\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/tournament-scenarios"
+          }
+        },
+        { "name": "GET - Listar todas las asignaciones", "request": { "method": "GET", "url": "{{baseUrl}}/tournament-scenarios" } },
+        { "name": "GET - Consultar asignación", "request": { "method": "GET", "url": "{{baseUrl}}/tournament-scenarios/{{tournamentScenarioId}}" } },
+        { "name": "GET - Listar escenarios activos del torneo", "request": { "method": "GET", "url": "{{baseUrl}}/tournament-scenarios/tournament/{{tournamentId}}" } },
+        { "name": "GET - Listar torneos activos del escenario", "request": { "method": "GET", "url": "{{baseUrl}}/tournament-scenarios/scenario/{{scenarioId}}" } },
+        {
+          "name": "POST - Verificar rechazo de asignación duplicada (espera conflicto; manual)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"tournamentId\": {{tournamentId}},\n  \"scenarioId\": {{scenarioId}}\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/tournament-scenarios"
+          }
+        },
+        {
+          "name": "PATCH - Retirar asignación",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/tournament-scenarios/{{tournamentScenarioId}}/withdraw"
+          }
+        },
+        {
+          "name": "POST - Reactivar asignación retirada",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('tournamentScenarioId', pm.response.json().tournamentScenarioId);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"tournamentId\": {{tournamentId}},\n  \"scenarioId\": {{scenarioId}}\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/tournament-scenarios"
+          }
+        },
+        {
+          "name": "PATCH - Retirar asignación antes de eliminar (manual)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/tournament-scenarios/{{tournamentScenarioId}}/withdraw"
+          }
+        },
+        { "name": "DELETE - Eliminar asignación retirada (manual)", "request": { "method": "DELETE", "url": "{{baseUrl}}/tournament-scenarios/{{tournamentScenarioId}}" } },
+        { "name": "DELETE - Eliminar subescenario sin relaciones (manual)", "request": { "method": "DELETE", "url": "{{baseUrl}}/scenarios/{{childScenarioId}}" } },
+        { "name": "DELETE - Eliminar escenario principal sin relaciones (manual)", "request": { "method": "DELETE", "url": "{{baseUrl}}/scenarios/{{scenarioId}}" } }
       ]
     },
     {
