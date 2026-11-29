@@ -1,4 +1,5 @@
 import { TournamentScenario } from '../../tournament-scenarios/entities/tournament-scenario.entity';
+import { Locality } from '../../localities/entities/locality.entity';
 import {
   Column,
   CreateDateColumn,
@@ -39,7 +40,12 @@ export class Scenario {
   @Column({ name: 'city', type: 'varchar', length: 100 })
   city!: string;
 
-  @Column({ name: 'status', type: 'varchar', length: 20, default: ScenarioStatus.ACTIVE })
+  @Column({
+    name: 'status',
+    type: 'varchar',
+    length: 20,
+    default: ScenarioStatus.ACTIVE,
+  })
   status!: ScenarioStatus;
 
   @ManyToOne(() => Scenario, (scenario) => scenario.children, {
@@ -47,7 +53,10 @@ export class Scenario {
     nullable: true,
     onDelete: 'NO ACTION',
   })
-  @JoinColumn({ name: 'parent_scenario_id', referencedColumnName: 'scenarioId' })
+  @JoinColumn({
+    name: 'parent_scenario_id',
+    referencedColumnName: 'scenarioId',
+  })
   parentScenario?: Relation<Scenario> | null;
 
   @OneToMany(() => Scenario, (scenario) => scenario.parentScenario, {
@@ -61,6 +70,11 @@ export class Scenario {
     { cascade: false },
   )
   tournamentScenarios?: Relation<TournamentScenario[]>;
+
+  @OneToMany(() => Locality, (locality) => locality.scenario, {
+    cascade: false,
+  })
+  localities?: Relation<Locality[]>;
 
   @CreateDateColumn({ name: 'created_at', type: 'datetime' })
   createdAt!: Date;

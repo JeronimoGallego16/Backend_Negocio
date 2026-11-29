@@ -38,6 +38,8 @@ import { Scenario } from './scenarios/entities/scenario.entity';
 import { ScenariosModule } from './scenarios/scenarios.module';
 import { TournamentScenario } from './tournament-scenarios/entities/tournament-scenario.entity';
 import { TournamentScenariosModule } from './tournament-scenarios/tournament-scenarios.module';
+import { Locality } from './localities/entities/locality.entity';
+import { LocalitiesModule } from './localities/localities.module';
 
 @Module({
   imports: [
@@ -70,6 +72,7 @@ import { TournamentScenariosModule } from './tournament-scenarios/tournament-sce
           PlayerTeam,
           Scenario,
           TournamentScenario,
+          Locality,
         ],
         synchronize: false,
       }),
@@ -90,6 +93,7 @@ import { TournamentScenariosModule } from './tournament-scenarios/tournament-sce
     GroupsModule,
     ScenariosModule,
     TournamentScenariosModule,
+    LocalitiesModule,
   ],
   controllers: [AppController],
   providers: [

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ScenarioDto } from '../dto/scenario.dto';
 import { ScenarioResponseDto } from '../dto/scenario-response.dto';
+import { LocalityStatus } from '../../localities/entities/locality.entity';
 import { Scenario, ScenarioStatus } from '../entities/scenario.entity';
 
 /**
@@ -54,6 +55,10 @@ export class ScenarioMapper {
       city: entity.city,
       status: entity.status,
       parentScenarioId: entity.parentScenario?.scenarioId ?? null,
+      capacity:
+        entity.localities
+          ?.filter((locality) => locality.status === LocalityStatus.ACTIVE)
+          .reduce((total, locality) => total + locality.capacity, 0) ?? 0,
       createdAt: entity.createdAt,
       updatedAt: entity.updatedAt,
     };

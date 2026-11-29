@@ -16,7 +16,10 @@
     { "key": "tournamentId", "value": "", "type": "string" },
     { "key": "scenarioId", "value": "", "type": "string" },
     { "key": "childScenarioId", "value": "", "type": "string" },
+    { "key": "id", "value": "", "type": "string" },
     { "key": "tournamentScenarioId", "value": "", "type": "string" },
+    { "key": "localityId", "value": "", "type": "string" },
+    { "key": "childLocalityId", "value": "", "type": "string" },
     { "key": "groupPhaseId", "value": "", "type": "string" },
     { "key": "finalPhaseId", "value": "", "type": "string" },
     { "key": "groupId", "value": "", "type": "string" },
@@ -254,6 +257,229 @@
       ]
     },
     {
+      "name": "localities",
+      "item": [
+        {
+          "name": "POST - Crear localidad VIP del escenario principal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('localityId', pm.response.json().localityId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scenarioId\": {{scenarioId}},\n  \"name\": \"VIP {{runSuffix}}\",\n  \"type\": \"VIP\",\n  \"description\": \"Localidad VIP para pruebas\",\n  \"capacity\": 120,\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/localities"
+          }
+        },
+        {
+          "name": "POST - Crear localidad general del subescenario",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('childLocalityId', pm.response.json().localityId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scenarioId\": {{childScenarioId}},\n  \"name\": \"General {{runSuffix}}\",\n  \"type\": \"GENERAL\",\n  \"description\": \"Localidad general para pruebas\",\n  \"capacity\": 500\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/localities"
+          }
+        },
+        {
+          "name": "GET - Listar todas las localidades",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/localities"
+          }
+        },
+        {
+          "name": "GET - Listar localidades del escenario principal",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('id', pm.collectionVariables.get('scenarioId'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/localities/scenario/{{id}}"
+          }
+        },
+        {
+          "name": "GET - Listar localidades del subescenario",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('id', pm.collectionVariables.get('childScenarioId'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/localities/scenario/{{id}}"
+          }
+        },
+        {
+          "name": "GET - Consultar localidad VIP",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/localities/{{localityId}}"
+          }
+        },
+        {
+          "name": "PATCH - Actualizar localidad VIP",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Localidad VIP actualizada\",\n  \"capacity\": 150\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/localities/{{localityId}}"
+          }
+        },
+        {
+          "name": "PATCH - Desactivar localidad VIP",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"INACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/localities/{{localityId}}"
+          }
+        },
+        {
+          "name": "PATCH - Reactivar localidad VIP",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/localities/{{localityId}}"
+          }
+        },
+        {
+          "name": "POST - Verificar rechazo de nombre duplicado (espera conflicto; manual)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scenarioId\": {{scenarioId}},\n  \"name\": \"VIP {{runSuffix}}\",\n  \"type\": \"VIP\",\n  \"capacity\": 20\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/localities"
+          }
+        },
+        {
+          "name": "DELETE - Eliminar localidad VIP (manual)",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/localities/{{localityId}}"
+          }
+        },
+        {
+          "name": "DELETE - Eliminar localidad general (manual)",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/localities/{{childLocalityId}}"
+          }
+        }
+      ]
+    },
+    {
       "name": "tournament-scenarios",
       "item": [
         {
@@ -304,8 +530,8 @@
           }
         },
         { "name": "DELETE - Eliminar asignación retirada (manual)", "request": { "method": "DELETE", "url": "{{baseUrl}}/tournament-scenarios/{{tournamentScenarioId}}" } },
-        { "name": "DELETE - Eliminar subescenario sin relaciones (manual)", "request": { "method": "DELETE", "url": "{{baseUrl}}/scenarios/{{childScenarioId}}" } },
-        { "name": "DELETE - Eliminar escenario principal sin relaciones (manual)", "request": { "method": "DELETE", "url": "{{baseUrl}}/scenarios/{{scenarioId}}" } }
+        { "name": "DELETE - Eliminar subescenario sin relaciones (manual; despues de borrar localidades)", "request": { "method": "DELETE", "url": "{{baseUrl}}/scenarios/{{childScenarioId}}" } },
+        { "name": "DELETE - Eliminar escenario principal sin relaciones (manual; despues de borrar localidades)", "request": { "method": "DELETE", "url": "{{baseUrl}}/scenarios/{{scenarioId}}" } }
       ]
     },
     {

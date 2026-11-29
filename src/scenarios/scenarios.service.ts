@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApplicationErrors } from '../common/errors/application-error';
 import { TournamentScenario } from '../tournament-scenarios/entities/tournament-scenario.entity';
+import { Locality } from '../localities/entities/locality.entity';
 import { ScenarioDto } from './dto/scenario.dto';
 import { ScenarioResponseDto } from './dto/scenario-response.dto';
 import { Scenario, ScenarioStatus } from './entities/scenario.entity';
@@ -18,6 +19,7 @@ export class ScenariosService {
    *
    * @param scenarioRepository - Repository used for scenario persistence.
    * @param tournamentScenarioRepository - Repository used to check assignments.
+   * @param localityRepository - Repository used to check scenario localities.
    * @param scenarioMapper - Mapper for scenario entities and response DTOs.
    */
   constructor(
@@ -25,6 +27,8 @@ export class ScenariosService {
     private readonly scenarioRepository: Repository<Scenario>,
     @InjectRepository(TournamentScenario)
     private readonly tournamentScenarioRepository: Repository<TournamentScenario>,
+    @InjectRepository(Locality)
+    private readonly localityRepository: Repository<Locality>,
     private readonly scenarioMapper: ScenarioMapper,
   ) {}
 
@@ -53,7 +57,7 @@ export class ScenariosService {
    */
   async findAll(): Promise<ScenarioResponseDto[]> {
     const scenarios = await this.scenarioRepository.find({
-      relations: { parentScenario: true },
+      relations: { parentScenario: true, localities: true },
       order: { name: 'ASC', scenarioId: 'ASC' },
     });
     return this.scenarioMapper.toResponseDtoList(scenarios);
@@ -104,11 +108,14 @@ export class ScenariosService {
    */
   async remove(id: number): Promise<{ message: string }> {
     const scenario = await this.findScenario(id);
-    const [childCount, assignmentCount] = await Promise.all([
+    const [childCount, assignmentCount, localityCount] = await Promise.all([
       this.scenarioRepository.count({
         where: { parentScenario: { scenarioId: id } },
       }),
       this.tournamentScenarioRepository.count({
+        where: { scenario: { scenarioId: id } },
+      }),
+      this.localityRepository.count({
         where: { scenario: { scenarioId: id } },
       }),
     ]);
@@ -121,6 +128,11 @@ export class ScenariosService {
     if (assignmentCount > 0) {
       throw ApplicationErrors.conflict(
         'A scenario with tournament assignments cannot be deleted',
+      );
+    }
+    if (localityCount > 0) {
+      throw ApplicationErrors.conflict(
+        'A scenario with localities cannot be deleted',
       );
     }
 
@@ -138,7 +150,7 @@ export class ScenariosService {
   private async findScenario(id: number): Promise<Scenario> {
     const scenario = await this.scenarioRepository.findOne({
       where: { scenarioId: id },
-      relations: { parentScenario: true },
+      relations: { parentScenario: true, localities: true },
     });
     if (!scenario) {
       throw ApplicationErrors.notFound(`Scenario with id ${id} not found`);

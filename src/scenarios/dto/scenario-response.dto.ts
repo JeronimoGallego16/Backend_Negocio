@@ -11,6 +11,7 @@ export class ScenarioResponseDto {
   city!: string;
   status!: ScenarioStatus;
   parentScenarioId!: number | null;
+  capacity!: number;
   createdAt!: Date;
   updatedAt!: Date;
 }
