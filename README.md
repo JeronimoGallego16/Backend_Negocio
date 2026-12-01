@@ -40,6 +40,62 @@ Clients can send it as `Authorization: Bearer <token>` or use the security
 service's HttpOnly session cookie. Cookie-based requests require credentialed
 requests to be enabled in the frontend and backend.
 
+## Fan profile
+
+After authenticating, `POST /api/fans/me` creates the caller's fan profile,
+`GET /api/fans/me` reads it, and `PATCH /api/fans/me` accepts
+`{"isActive": true}` or `{"isActive": false}`. The security service supplies
+the authenticated user ID; clients cannot choose it. The response represents
+the `bigint` user ID as a string and contains no copied personal information.
+The security seeder grants these own-profile routes to `ADMIN` and `CONSULTOR`.
+
+Deploy and restart the updated security service before deploying the updated
+business service; the latter fails closed if security does not return the
+validated user ID. With the business database configured, apply pending
+migrations using:
+
+```bash
+npx typeorm-ts-node-commonjs migration:run -d typeorm.config.ts
+```
+
+## Ball
+
+`POST /api/matches/:matchId/ball` explicitly creates the ball for an existing
+match, and `GET /api/matches/:matchId/ball` reads it. The database enforces at
+most one ball per match. The security seeder grants creation to `ADMIN` and
+reading to `ADMIN` and `CONSULTOR`. Position history and realtime updates are
+available through the position routes below.
+
+## Live positions
+
+`POST /api/spatial-positions` accepts `matchId`, `x`, `y`, and exactly one of
+`ballId` or `playerId`. Coordinates are between 0 and 100. A player must
+currently belong to one of the match teams, using the same UTC date convention
+as annotations. An active ball must belong to the match. The backend saves
+the position before broadcasting it. `GET /api/matches/:id/positions` returns
+history, optionally filtered with `ballId` or `playerId`; add `/latest` and
+exactly one filter to retrieve the latest position.
+
+The Socket.IO namespace `/positions` requires a valid security cookie or an
+`auth.token` JWT and a positive `matchId` query parameter. Security authorizes
+`GET /api/matches/:id/positions` before joining that match's room; `subscribed`
+confirms the join, and `position.updated` carries the saved position. The
+backend revalidates the credential and permission before each delivery and
+disconnects a client when authorization fails. Configure `FRONTEND_ORIGIN` to
+the frontend origin. `ADMIN` may send positions; `ADMIN` and `CONSULTOR` may
+read them.
+
+The frontend offers **Live positions** from the matches page. To generate
+positions after creating a ball, configure `POSITION_TOKEN` in your local
+environment (never commit or share it), then run:
+
+```powershell
+python scripts\send_positions.py --url http://localhost:3000/api/spatial-positions --match-id 1 --ball-id 1 --interval 1
+```
+
+Use actual match and ball IDs. Stop with Ctrl+C. Non-local endpoints must use
+HTTPS. The script stops on connection or authorization errors.
+
 ## Tournament registrations
 
 Registrations are managed through `POST /api/registrations`,

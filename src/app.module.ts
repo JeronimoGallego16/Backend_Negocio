@@ -40,6 +40,12 @@ import { TournamentScenario } from './tournament-scenarios/entities/tournament-s
 import { TournamentScenariosModule } from './tournament-scenarios/tournament-scenarios.module';
 import { Locality } from './localities/entities/locality.entity';
 import { LocalitiesModule } from './localities/localities.module';
+import { Fan } from './fans/entities/fan.entity';
+import { FansModule } from './fans/fans.module';
+import { Ball } from './balls/entities/ball.entity';
+import { BallsModule } from './balls/balls.module';
+import { SpatialPosition } from './spatial-positions/entities/spatial-position.entity';
+import { SpatialPositionsModule } from './spatial-positions/spatial-positions.module';
 
 @Module({
   imports: [
@@ -73,6 +79,9 @@ import { LocalitiesModule } from './localities/localities.module';
           Scenario,
           TournamentScenario,
           Locality,
+          Fan,
+          Ball,
+          SpatialPosition,
         ],
         synchronize: false,
       }),
@@ -94,6 +103,9 @@ import { LocalitiesModule } from './localities/localities.module';
     ScenariosModule,
     TournamentScenariosModule,
     LocalitiesModule,
+    FansModule,
+    BallsModule,
+    SpatialPositionsModule,
   ],
   controllers: [AppController],
   providers: [
