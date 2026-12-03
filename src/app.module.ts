@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+﻿import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { APP_GUARD } from '@nestjs/core';
@@ -40,6 +40,10 @@ import { TournamentScenario } from './tournament-scenarios/entities/tournament-s
 import { TournamentScenariosModule } from './tournament-scenarios/tournament-scenarios.module';
 import { Locality } from './localities/entities/locality.entity';
 import { LocalitiesModule } from './localities/localities.module';
+import { PaymentMethod } from './payment-methods/entities/payment-method.entity';
+import { PaymentMethodsModule } from './payment-methods/payment-methods.module';
+import { Bet } from './bets/entities/bet.entity';
+import { BetsModule } from './bets/bets.module';
 
 @Module({
   imports: [
@@ -73,6 +77,8 @@ import { LocalitiesModule } from './localities/localities.module';
           Scenario,
           TournamentScenario,
           Locality,
+          PaymentMethod,
+          Bet,
         ],
         synchronize: false,
       }),
@@ -94,6 +100,8 @@ import { LocalitiesModule } from './localities/localities.module';
     ScenariosModule,
     TournamentScenariosModule,
     LocalitiesModule,
+    PaymentMethodsModule,
+    BetsModule,
   ],
   controllers: [AppController],
   providers: [
