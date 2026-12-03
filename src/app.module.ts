@@ -44,6 +44,14 @@ import { PaymentMethod } from './payment-methods/entities/payment-method.entity'
 import { PaymentMethodsModule } from './payment-methods/payment-methods.module';
 import { Bet } from './bets/entities/bet.entity';
 import { BetsModule } from './bets/bets.module';
+import { Fan } from './fans/entities/fan.entity';
+import { FansModule } from './fans/fans.module';
+import { Ball } from './balls/entities/ball.entity';
+import { BallsModule } from './balls/balls.module';
+import { SpatialPosition } from './spatial-positions/entities/spatial-position.entity';
+import { SpatialPositionsModule } from './spatial-positions/spatial-positions.module';
+import { FanPaymentMethod } from './fan-payment-methods/entities/fan-payment-method.entity';
+import { FanPaymentMethodsModule } from './fan-payment-methods/fan-payment-methods.module';
 
 @Module({
   imports: [
@@ -78,7 +86,11 @@ import { BetsModule } from './bets/bets.module';
           TournamentScenario,
           Locality,
           PaymentMethod,
+          FanPaymentMethod,
           Bet,
+          Fan,
+          Ball,
+          SpatialPosition,
         ],
         synchronize: false,
       }),
@@ -101,7 +113,11 @@ import { BetsModule } from './bets/bets.module';
     TournamentScenariosModule,
     LocalitiesModule,
     PaymentMethodsModule,
+    FanPaymentMethodsModule,
     BetsModule,
+    FansModule,
+    BallsModule,
+    SpatialPositionsModule,
   ],
   controllers: [AppController],
   providers: [

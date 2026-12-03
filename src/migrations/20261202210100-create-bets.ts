@@ -16,6 +16,32 @@ export class CreateBets20261202210100 implements MigrationInterface {
     await queryRunner.createTable(
       new Table({
         name: 'bets',
+        foreignKeys: [
+          {
+            name: 'fk_bets_fan',
+            columnNames: ['fan_id'],
+            referencedTableName: 'fans',
+            referencedColumnNames: ['user_id'],
+            onDelete: 'NO ACTION',
+            onUpdate: 'NO ACTION',
+          },
+          {
+            name: 'fk_bets_match',
+            columnNames: ['match_id'],
+            referencedTableName: 'matches',
+            referencedColumnNames: ['match_id'],
+            onDelete: 'NO ACTION',
+            onUpdate: 'NO ACTION',
+          },
+          {
+            name: 'fk_bets_fan_payment_method',
+            columnNames: ['fan_payment_method_id'],
+            referencedTableName: 'fan_payment_methods',
+            referencedColumnNames: ['fan_payment_method_id'],
+            onDelete: 'NO ACTION',
+            onUpdate: 'NO ACTION',
+          },
+        ],
         columns: [
           {
             name: 'bet_id',
@@ -24,6 +50,9 @@ export class CreateBets20261202210100 implements MigrationInterface {
             isGenerated: true,
             generationStrategy: 'increment',
           },
+          { name: 'fan_id', type: 'bigint', isNullable: false },
+          { name: 'match_id', type: 'int', isNullable: false },
+          { name: 'fan_payment_method_id', type: 'int', isNullable: false },
           {
             name: 'stake',
             type: 'decimal',

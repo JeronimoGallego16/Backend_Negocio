@@ -1,0 +1,192 @@
+import { jest } from '@jest/globals';
+import {
+  BadRequestException,
+  INestApplication,
+  ValidationPipe,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import axios from 'axios';
+import { AddressInfo } from 'node:net';
+import { io, Socket } from 'socket.io-client';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { SecurityGuard } from '../src/common/guards/security.guard';
+import { MatchResponseDto } from '../src/matches/dto/match-response.dto';
+import { MatchesService } from '../src/matches/matches.service';
+import { SpatialPosition } from '../src/spatial-positions/entities/spatial-position.entity';
+import { PositionsGateway } from '../src/spatial-positions/positions.gateway';
+import { SpatialPositionsController } from '../src/spatial-positions/spatial-positions.controller';
+import { SpatialPositionsService } from '../src/spatial-positions/spatial-positions.service';
+
+describe('Position HTTP and Socket.IO integration', () => {
+  let app: INestApplication<App>;
+  let port: number;
+  const sockets: Socket[] = [];
+  const position = Object.assign(new SpatialPosition(), {
+    positionId: 1,
+    matchId: 7,
+    playerId: null,
+    ballId: 5,
+    x: 10,
+    y: 30,
+    recordedAt: new Date('2026-01-01T00:00:00Z'),
+  });
+  const positions = { create: jest.fn<SpatialPositionsService['create']>() };
+  const matches = { findOne: jest.fn<MatchesService['findOne']>() };
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [SpatialPositionsController],
+      providers: [
+        PositionsGateway,
+        SecurityGuard,
+        {
+          provide: ConfigService,
+          useValue: new ConfigService({ MS_SECURITY: 'http://security' }),
+        },
+        { provide: SpatialPositionsService, useValue: positions },
+        { provide: MatchesService, useValue: matches },
+      ],
+    }).compile();
+    app = module.createNestApplication();
+    app.setGlobalPrefix('api');
+    app.useGlobalGuards(module.get(SecurityGuard));
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.listen(0, '127.0.0.1');
+    port = (app.getHttpServer().address() as AddressInfo).port;
+  });
+
+  afterEach(() => {
+    sockets.splice(0).forEach((socket) => socket.disconnect());
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
+  });
+
+  afterAll(async () => app.close());
+
+  it('authenticates, joins the match and emits the saved position', async () => {
+    jest
+      .spyOn(axios, 'post')
+      .mockResolvedValue({ data: { allowed: true, userId: 17 } });
+    matches.findOne.mockResolvedValue(
+      Object.assign(new MatchResponseDto(), { matchId: 7 }),
+    );
+    positions.create.mockResolvedValue(position);
+    const socket = io(`http://127.0.0.1:${port}/positions`, {
+      transports: ['websocket'],
+      reconnection: false,
+      query: { matchId: '7' },
+      auth: { token: 'valid' },
+    });
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once('subscribed', () => resolve());
+      socket.once('connect_error', reject);
+    });
+    const event = new Promise<SpatialPosition>((resolve) =>
+      socket.once('position.updated', resolve),
+    );
+    await request(app.getHttpServer())
+      .post('/api/spatial-positions')
+      .set('Authorization', 'Bearer valid')
+      .send({ matchId: 7, ballId: 5, x: 10, y: 30 })
+      .expect(201);
+    await expect(event).resolves.toMatchObject({
+      matchId: 7,
+      ballId: 5,
+      x: 10,
+      y: 30,
+    });
+    expect(positions.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('denies a socket without permission', async () => {
+    jest.spyOn(axios, 'post').mockResolvedValue({ data: { allowed: false } });
+    const socket = io(`http://127.0.0.1:${port}/positions`, {
+      transports: ['websocket'],
+      reconnection: false,
+      query: { matchId: '7' },
+      auth: { token: 'denied' },
+    });
+    sockets.push(socket);
+    await expect(
+      new Promise((resolve) => socket.once('connect_error', resolve)),
+    ).resolves.toBeInstanceOf(Error);
+    expect(socket.connected).toBe(false);
+  });
+
+  it('rejects a browser connection from a different origin', async () => {
+    const security = jest.spyOn(axios, 'post');
+    const socket = io(`http://127.0.0.1:${port}/positions`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { Origin: 'https://other.invalid' },
+      query: { matchId: '7' },
+      auth: { token: 'valid' },
+    });
+    sockets.push(socket);
+    await expect(
+      new Promise((resolve) => socket.once('connect_error', resolve)),
+    ).resolves.toBeInstanceOf(Error);
+    expect(security).not.toHaveBeenCalled();
+  });
+
+  it('does not emit if persistence fails', async () => {
+    jest
+      .spyOn(axios, 'post')
+      .mockResolvedValue({ data: { allowed: true, userId: 17 } });
+    const gateway = app.get(PositionsGateway);
+    const emit = jest.spyOn(gateway, 'emitPosition');
+    positions.create.mockRejectedValue(
+      new BadRequestException('Invalid position'),
+    );
+    await request(app.getHttpServer())
+      .post('/api/spatial-positions')
+      .set('Authorization', 'Bearer valid')
+      .send({ matchId: 7, ballId: 5, x: 10, y: 30 })
+      .expect(400);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('disconnects a subscriber whose permission is revoked before delivery', async () => {
+    jest
+      .spyOn(axios, 'post')
+      .mockResolvedValueOnce({ data: { allowed: true, userId: 17 } })
+      .mockResolvedValueOnce({ data: { allowed: true, userId: 17 } })
+      .mockResolvedValueOnce({ data: { allowed: false } });
+    matches.findOne.mockResolvedValue(
+      Object.assign(new MatchResponseDto(), { matchId: 7 }),
+    );
+    positions.create.mockResolvedValue(position);
+    const socket = io(`http://127.0.0.1:${port}/positions`, {
+      transports: ['websocket'],
+      reconnection: false,
+      query: { matchId: '7' },
+      auth: { token: 'valid' },
+    });
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once('subscribed', () => resolve());
+      socket.once('connect_error', reject);
+    });
+    const received = jest.fn();
+    socket.on('position.updated', received);
+    const disconnected = new Promise((resolve) =>
+      socket.once('disconnect', resolve),
+    );
+    await request(app.getHttpServer())
+      .post('/api/spatial-positions')
+      .set('Authorization', 'Bearer valid')
+      .send({ matchId: 7, ballId: 5, x: 10, y: 30 })
+      .expect(201);
+    await disconnected;
+    expect(received).not.toHaveBeenCalled();
+  });
+});

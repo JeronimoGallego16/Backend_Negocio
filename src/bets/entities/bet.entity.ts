@@ -1,4 +1,7 @@
-﻿import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+﻿import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Fan } from '../../fans/entities/fan.entity';
+import { FanPaymentMethod } from '../../fan-payment-methods/entities/fan-payment-method.entity';
+import { Match } from '../../matches/entities/match.entity';
 
 /**
  * Supported lifecycle states for a bet.
@@ -12,12 +15,37 @@ export enum BetStatus {
 }
 
 /**
- * Database entity representing a bet placed on a match.
+ * Database entity representing a bet placed by a fan on a match.
  */
 @Entity('bets')
 export class Bet {
   @PrimaryGeneratedColumn({ name: 'bet_id', type: 'int' })
   betId!: number;
+
+  @Column({ name: 'fan_id', type: 'bigint' })
+  fanId!: string;
+
+  @ManyToOne(() => Fan, { cascade: false, nullable: false, onDelete: 'NO ACTION' })
+  @JoinColumn({ name: 'fan_id', referencedColumnName: 'userId' })
+  fan!: Fan;
+
+  @Column({ name: 'match_id', type: 'int' })
+  matchId!: number;
+
+  @ManyToOne(() => Match, { cascade: false, nullable: false, onDelete: 'NO ACTION' })
+  @JoinColumn({ name: 'match_id', referencedColumnName: 'matchId' })
+  match!: Match;
+
+  @Column({ name: 'fan_payment_method_id', type: 'int' })
+  fanPaymentMethodId!: number;
+
+  @ManyToOne(() => FanPaymentMethod, (fanPaymentMethod) => fanPaymentMethod.bets, {
+    cascade: false,
+    nullable: false,
+    onDelete: 'NO ACTION',
+  })
+  @JoinColumn({ name: 'fan_payment_method_id', referencedColumnName: 'fanPaymentMethodId' })
+  fanPaymentMethod!: FanPaymentMethod;
 
   @Column({ name: 'stake', type: 'decimal', precision: 12, scale: 2 })
   stake!: string;

@@ -1,10 +1,10 @@
-import { IsDateString, ValidateIf } from 'class-validator';
+﻿import { IsDateString, IsOptional } from 'class-validator';
 
 /**
  * Request data for cancelling a pending bet.
  */
 export class CancelBetDto {
+  @IsOptional()
   @IsDateString()
-  @ValidateIf((_object, value: unknown) => value !== undefined)
   cancelledAt?: string;
 }

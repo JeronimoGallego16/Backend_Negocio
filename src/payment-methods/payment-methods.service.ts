@@ -2,6 +2,7 @@
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApplicationErrors } from '../common/errors/application-error';
+import { FanPaymentMethod } from '../fan-payment-methods/entities/fan-payment-method.entity';
 import { PaymentMethodDto } from './dto/payment-method.dto';
 import { PaymentMethodResponseDto } from './dto/payment-method-response.dto';
 import {
@@ -12,7 +13,7 @@ import {
 import { PaymentMethodMapper } from './mappers/payment-method.mapper';
 
 /**
- * Business logic for managing fan payment methods.
+ * Business logic for managing the payment method catalog.
  */
 @Injectable()
 export class PaymentMethodsService {
@@ -20,11 +21,14 @@ export class PaymentMethodsService {
    * Creates the payment methods service.
    *
    * @param paymentMethodRepository - Repository used for payment method persistence.
+   * @param fanPaymentMethodRepository - Repository used to check fan associations.
    * @param paymentMethodMapper - Mapper for payment method entities and DTOs.
    */
   constructor(
     @InjectRepository(PaymentMethod)
     private readonly paymentMethodRepository: Repository<PaymentMethod>,
+    @InjectRepository(FanPaymentMethod)
+    private readonly fanPaymentMethodRepository: Repository<FanPaymentMethod>,
     private readonly paymentMethodMapper: PaymentMethodMapper,
   ) {}
 
@@ -39,6 +43,7 @@ export class PaymentMethodsService {
     this.validateRequiredFields(dto);
     const entity = this.paymentMethodMapper.toEntity(dto);
     this.validateEntity(entity);
+    await this.assertNameIsUnique(entity.name);
     const saved = await this.paymentMethodRepository.save(entity);
     return this.paymentMethodMapper.toResponseDto(saved);
   }
@@ -75,19 +80,17 @@ export class PaymentMethodsService {
    * @returns The updated payment method.
    * @throws ApplicationError When the payment method is missing or invalid.
    */
-  async update(
-    id: number,
-    dto: PaymentMethodDto,
-  ): Promise<PaymentMethodResponseDto> {
+  async update(id: number, dto: PaymentMethodDto): Promise<PaymentMethodResponseDto> {
     const paymentMethod = await this.findPaymentMethod(id);
     const merged = this.paymentMethodMapper.mergeEntity(paymentMethod, dto);
     this.validateEntity(merged);
+    await this.assertNameIsUnique(merged.name, id);
     const saved = await this.paymentMethodRepository.save(merged);
     return this.paymentMethodMapper.toResponseDto(saved);
   }
 
   /**
-   * Deactivates a payment method to preserve historical operations.
+   * Deactivates or removes a catalog payment method depending on associations.
    *
    * @param id - Payment method identifier.
    * @returns A confirmation message.
@@ -95,9 +98,16 @@ export class PaymentMethodsService {
    */
   async remove(id: number): Promise<{ message: string }> {
     const paymentMethod = await this.findPaymentMethod(id);
-    paymentMethod.status = PaymentMethodStatus.INACTIVE;
-    await this.paymentMethodRepository.save(paymentMethod);
-    return { message: `Payment method #${id} deactivated successfully` };
+    const associations = await this.fanPaymentMethodRepository.count({
+      where: { paymentMethodId: id },
+    });
+    if (associations > 0) {
+      paymentMethod.status = PaymentMethodStatus.INACTIVE;
+      await this.paymentMethodRepository.save(paymentMethod);
+      return { message: `Payment method #${id} deactivated successfully` };
+    }
+    await this.paymentMethodRepository.remove(paymentMethod);
+    return { message: `Payment method #${id} deleted successfully` };
   }
 
   /**
@@ -112,9 +122,7 @@ export class PaymentMethodsService {
       where: { paymentMethodId: id },
     });
     if (!paymentMethod) {
-      throw ApplicationErrors.notFound(
-        `Payment method with id ${id} not found`,
-      );
+      throw ApplicationErrors.notFound(`Payment method with id ${id} not found`);
     }
     return paymentMethod;
   }
@@ -147,21 +155,19 @@ export class PaymentMethodsService {
     if (!Object.values(PaymentMethodStatus).includes(entity.status)) {
       throw ApplicationErrors.invalidInput('status must be a valid payment method status');
     }
-    this.validateTypeRules(entity);
   }
 
   /**
-   * Validates type-specific payment method rules.
+   * Ensures the payment method name is unique.
    *
-   * @param entity - Payment method entity to validate.
-   * @throws ApplicationError When type-specific rules are violated.
+   * @param name - Payment method name.
+   * @param excludedId - Optional identifier to exclude during updates.
+   * @throws ApplicationError When another payment method has the same name.
    */
-  private validateTypeRules(entity: PaymentMethod): void {
-    const hasDescription = !!entity.description?.trim();
-    if (entity.type === PaymentMethodType.CARD && !hasDescription) {
-      throw ApplicationErrors.invalidInput(
-        'description is required for CARD payment methods',
-      );
+  private async assertNameIsUnique(name: string, excludedId?: number): Promise<void> {
+    const existing = await this.paymentMethodRepository.findOne({ where: { name } });
+    if (existing && existing.paymentMethodId !== excludedId) {
+      throw ApplicationErrors.conflict('A payment method with this name already exists');
     }
   }
 }

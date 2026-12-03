@@ -10,7 +10,7 @@ import { TeamSport } from '../team-sports/entities/team-sport.entity';
 import { MatchDto } from './dto/match.dto';
 import { MatchResultDto } from './dto/match-result.dto';
 import { MatchResponseDto } from './dto/match-response.dto';
-import { Match } from './entities/match.entity';
+import { Match, MatchState } from './entities/match.entity';
 import { MatchMapper } from './mappers/match.mapper';
 import { Tournament } from '../tournaments/entities/tournament.entity';
 
@@ -54,7 +54,7 @@ export class MatchesService {
   async create(dto: MatchDto): Promise<MatchResponseDto> {
     if (
       !dto.duration?.trim() ||
-      !dto.state?.trim() ||
+      !dto.state ||
       dto.phaseId === undefined
     ) {
       throw ApplicationErrors.invalidInput(
@@ -63,10 +63,7 @@ export class MatchesService {
     }
 
     const phase = await this.findPhase(dto.phaseId);
-    if (
-      this.isFinalPhase(phase) &&
-      dto.state?.trim().toUpperCase() === 'FINISHED'
-    ) {
+    if (this.isFinalPhase(phase) && dto.state === MatchState.FINISHED) {
       throw ApplicationErrors.invalidInput(
         'Use the result endpoint to finish a final-phase match',
       );
@@ -202,8 +199,8 @@ export class MatchesService {
       isFinalPhase &&
       (dto.homeScore !== undefined ||
         dto.awayScore !== undefined ||
-        (dto.state?.trim().toUpperCase() === 'FINISHED' &&
-          match.state?.trim().toUpperCase() !== 'FINISHED'))
+        (dto.state === MatchState.FINISHED &&
+          match.state !== MatchState.FINISHED))
     ) {
       throw ApplicationErrors.invalidInput(
         'Use the result endpoint to register a final-phase match result',
@@ -281,7 +278,7 @@ export class MatchesService {
 
     match.homeScore = dto.homeScore;
     match.awayScore = dto.awayScore;
-    match.state = 'FINISHED';
+    match.state = MatchState.FINISHED;
     match.resultRegistered = true;
 
     return this.matchMapper.toResponseDto(
@@ -509,14 +506,14 @@ export class MatchesService {
    * @returns Nothing when the match has a complete result.
    */
   private assertFinishedMatchHasScores(
-    state: string,
+    state: string | MatchState,
     homeScore: number | null | undefined,
     awayScore: number | null | undefined,
     homeTeamId: number | null,
     awayTeamId: number | null,
   ): void {
     if (
-      state?.trim().toUpperCase() === 'FINISHED' &&
+      state === MatchState.FINISHED &&
       (homeScore === undefined ||
         homeScore === null ||
         awayScore === undefined ||
@@ -843,7 +840,7 @@ export class MatchesService {
     result: 'winner' | 'loser',
   ): number | null {
     if (
-      match.state?.trim().toUpperCase() !== 'FINISHED' ||
+      match.state !== MatchState.FINISHED ||
       !match.resultRegistered ||
       match.homeScore == null ||
       match.awayScore == null ||

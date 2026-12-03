@@ -1,7 +1,7 @@
 ﻿import { MigrationInterface, QueryRunner, Table } from 'typeorm';
 
 /**
- * Creates the payment_methods table for fan payment options.
+ * Creates the payment_methods catalog table.
  */
 export class CreatePaymentMethods20261202210000 implements MigrationInterface {
   name = 'CreatePaymentMethods20261202210000';
@@ -16,6 +16,9 @@ export class CreatePaymentMethods20261202210000 implements MigrationInterface {
     await queryRunner.createTable(
       new Table({
         name: 'payment_methods',
+        uniques: [
+          { name: 'uq_payment_methods_name', columnNames: ['name'] },
+        ],
         columns: [
           {
             name: 'payment_method_id',

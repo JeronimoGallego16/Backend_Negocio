@@ -5,7 +5,7 @@ import {
 } from '../entities/payment-method.entity';
 
 /**
- * Request data for creating or updating a payment method.
+ * Request data for creating or updating a payment method catalog entry.
  */
 export class PaymentMethodDto {
   @ValidateIf((_object, value: unknown) => value !== undefined)

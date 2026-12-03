@@ -2,6 +2,9 @@
 import { BetResponseDto } from '../dto/bet-response.dto';
 import { CreateBetDto } from '../dto/create-bet.dto';
 import { Bet, BetStatus } from '../entities/bet.entity';
+import { Fan } from '../../fans/entities/fan.entity';
+import { FanPaymentMethod } from '../../fan-payment-methods/entities/fan-payment-method.entity';
+import { Match } from '../../matches/entities/match.entity';
 
 /**
  * Maps bet request data to entities and entities to responses.
@@ -9,17 +12,33 @@ import { Bet, BetStatus } from '../entities/bet.entity';
 @Injectable()
 export class BetMapper {
   /**
-   * Creates a bet entity from request data.
+   * Creates a bet entity from request data and resolved relations.
    *
    * @param dto - Bet data supplied by the caller.
-   * @returns The populated bet entity with a pending status.
+   * @param fan - Authenticated fan placing the bet.
+   * @param match - Match where the bet is placed.
+   * @param fanPaymentMethod - Fan-owned payment method used for the bet.
+   * @param odds - System-generated odds captured at placement time.
+   * @returns The populated pending bet entity.
    */
-  toEntity(dto: CreateBetDto): Bet {
+  toEntity(
+    dto: CreateBetDto,
+    fan: Fan,
+    match: Match,
+    fanPaymentMethod: FanPaymentMethod,
+    odds: number,
+  ): Bet {
     return Object.assign(new Bet(), {
+      fan,
+      fanId: fan.userId,
+      match,
+      matchId: match.matchId,
+      fanPaymentMethod,
+      fanPaymentMethodId: fanPaymentMethod.fanPaymentMethodId,
       stake: this.toMoney(dto.stake),
-      odds: this.toOdds(dto.odds),
+      odds: this.toOdds(odds),
       selection: dto.selection.trim(),
-      placedAt: dto.placedAt ? new Date(dto.placedAt) : new Date(),
+      placedAt: new Date(),
       status: BetStatus.PENDING,
       payoutAmount: '0.00',
       settledAt: null,
@@ -35,6 +54,9 @@ export class BetMapper {
   toResponseDto(entity: Bet): BetResponseDto {
     return {
       betId: entity.betId,
+      fanId: entity.fanId,
+      matchId: entity.matchId,
+      fanPaymentMethodId: entity.fanPaymentMethodId,
       stake: entity.stake,
       placedAt: entity.placedAt,
       odds: entity.odds,
@@ -71,7 +93,7 @@ export class BetMapper {
    * @param value - Numeric odd value.
    * @returns A string with three decimal places.
    */
-  toOdds(value: number): string {
+  private toOdds(value: number): string {
     return value.toFixed(3);
   }
 }

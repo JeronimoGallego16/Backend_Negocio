@@ -1,4 +1,4 @@
-import { IsDateString, IsIn, ValidateIf } from 'class-validator';
+﻿import { IsDateString, IsIn, IsOptional } from 'class-validator';
 import { BetStatus } from '../entities/bet.entity';
 
 /**
@@ -8,7 +8,7 @@ export class SettleBetDto {
   @IsIn([BetStatus.WON, BetStatus.LOST, BetStatus.VOIDED])
   status!: BetStatus.WON | BetStatus.LOST | BetStatus.VOIDED;
 
+  @IsOptional()
   @IsDateString()
-  @ValidateIf((_object, value: unknown) => value !== undefined)
   settledAt?: string;
 }

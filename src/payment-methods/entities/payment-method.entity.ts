@@ -1,4 +1,5 @@
-﻿import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+﻿import { Column, Entity, OneToMany, PrimaryGeneratedColumn, Unique } from 'typeorm';
+import { FanPaymentMethod } from '../../fan-payment-methods/entities/fan-payment-method.entity';
 
 /**
  * Supported payment method types available for fan operations.
@@ -20,9 +21,10 @@ export enum PaymentMethodStatus {
 }
 
 /**
- * Database entity representing a fan payment method.
+ * Database entity representing a payment method catalog entry.
  */
 @Entity('payment_methods')
+@Unique('uq_payment_methods_name', ['name'])
 export class PaymentMethod {
   @PrimaryGeneratedColumn({ name: 'payment_method_id', type: 'int' })
   paymentMethodId!: number;
@@ -43,4 +45,9 @@ export class PaymentMethod {
     default: PaymentMethodStatus.ACTIVE,
   })
   status!: PaymentMethodStatus;
+
+  @OneToMany(() => FanPaymentMethod, (fanPaymentMethod) => fanPaymentMethod.paymentMethod, {
+    cascade: false,
+  })
+  fanPaymentMethods?: FanPaymentMethod[];
 }

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+﻿import { Injectable } from '@nestjs/common';
 import { MatchDto } from '../dto/match.dto';
 import { MatchResponseDto } from '../dto/match-response.dto';
 import { Match } from '../entities/match.entity';
@@ -52,13 +52,9 @@ export class MatchMapper {
     if (dto.homeScore !== undefined) entity.homeScore = dto.homeScore;
     if (dto.awayScore !== undefined) entity.awayScore = dto.awayScore;
     if (dto.roundName !== undefined) entity.roundName = dto.roundName;
-    if (dto.bracketPosition !== undefined) {
-      entity.bracketPosition = dto.bracketPosition;
-    }
+    if (dto.bracketPosition !== undefined) entity.bracketPosition = dto.bracketPosition;
     if (dto.nextMatchId !== undefined) entity.nextMatchId = dto.nextMatchId;
-    if (dto.isThirdPlace !== undefined) {
-      entity.isThirdPlace = dto.isThirdPlace;
-    }
+    if (dto.isThirdPlace !== undefined) entity.isThirdPlace = dto.isThirdPlace;
     entity.resultRegistered = Boolean(
       entity.homeScore != null &&
         entity.awayScore != null &&
@@ -81,7 +77,7 @@ export class MatchMapper {
     return {
       matchId: entity.matchId,
       duration: entity.duration,
-      state: entity.state,
+      state: String(entity.state),
       phaseId: entity.phase?.phaseId,
       homeTeamId: entity.homeTeam?.teamId ?? null,
       awayTeamId: entity.awayTeam?.teamId ?? null,

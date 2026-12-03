@@ -5,6 +5,9 @@
  */
 export class BetResponseDto {
   betId!: number;
+  fanId!: string;
+  matchId!: number;
+  fanPaymentMethodId!: number;
   stake!: string;
   placedAt!: Date;
   odds!: string;
