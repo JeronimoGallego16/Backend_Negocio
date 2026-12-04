@@ -53,6 +53,22 @@ export class BetsController {
   }
 
   /**
+   * Settles all pending bets for a match using the official match result.
+   *
+   * @param matchId - Match identifier.
+   * @returns A summary of the bulk settlement operation.
+   */
+  @Patch('matches/:matchId/bets/settle')
+  settleByMatch(@Param('matchId', ParseIntPipe) matchId: number): Promise<{
+    matchId: number;
+    settledCount: number;
+    voidedCount: number;
+    bets: BetResponseDto[];
+  }> {
+    return this.betsService.settleByMatch(matchId);
+  }
+
+  /**
    * Lists bets with optional filters.
    *
    * @param matchId - Optional match filter.

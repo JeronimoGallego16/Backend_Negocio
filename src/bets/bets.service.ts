@@ -1,6 +1,6 @@
 ﻿import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { ApplicationErrors } from '../common/errors/application-error';
 import { Fan } from '../fans/entities/fan.entity';
 import { FanPaymentMethod, FanPaymentMethodStatus } from '../fan-payment-methods/entities/fan-payment-method.entity';
@@ -51,7 +51,17 @@ export class BetsService {
     this.assertMatchAcceptsBets(match);
     const fanPaymentMethod = await this.findOwnedActivePaymentMethod(fanUserId, dto.fanPaymentMethodId);
     this.validateSelection(match, dto.selection);
-    const odds = this.generateSystemOdds();
+    const existingBet = await this.betRepository.findOne({
+      where: {
+        fanId: String(fanUserId),
+        matchId: dto.matchId,
+        status: Not(BetStatus.CANCELLED),
+      },
+    });
+    if (existingBet) {
+      throw ApplicationErrors.conflict('The fan already has an active bet for this match');
+    }
+    const odds = this.generateSystemOdds(dto.matchId, dto.selection);
     const entity = this.betMapper.toEntity(dto, fan, match, fanPaymentMethod, odds);
     const saved = await this.betRepository.save(entity);
     return this.betMapper.toResponseDto(saved);
@@ -105,6 +115,73 @@ export class BetsService {
     bet.payoutAmount = this.calculatePayout(bet, resolvedStatus);
     bet.settledAt = dto.settledAt ? new Date(dto.settledAt) : new Date();
     return this.betMapper.toResponseDto(await this.betRepository.save(bet));
+  }
+
+  /**
+   * Settles or voids all pending bets for a match using the official match result.
+   *
+   * @param matchId - Match identifier.
+   * @returns A summary of the bulk settlement operation.
+   */
+  async settleByMatch(matchId: number): Promise<{
+    matchId: number;
+    settledCount: number;
+    voidedCount: number;
+    bets: BetResponseDto[];
+  }> {
+    const match = await this.findMatch(matchId);
+    const pendingBets = await this.betRepository.find({
+      where: { matchId, status: BetStatus.PENDING },
+      order: { betId: 'ASC' },
+    });
+
+    if (match.state === MatchState.INACTIVE) {
+      if (pendingBets.length === 0) {
+        return { matchId, settledCount: 0, voidedCount: 0, bets: [] };
+      }
+      const settledAt = new Date();
+      for (const bet of pendingBets) {
+        bet.status = BetStatus.VOIDED;
+        bet.payoutAmount = bet.stake;
+        bet.settledAt = settledAt;
+      }
+      const saved = await this.betRepository.save(pendingBets);
+      return {
+        matchId,
+        settledCount: 0,
+        voidedCount: saved.length,
+        bets: this.betMapper.toResponseDtoList(saved),
+      };
+    }
+
+    if (match.state !== MatchState.FINISHED || !match.resultRegistered) {
+      throw ApplicationErrors.conflict(
+        'Match bets can only be settled when the match is finished and has an official result',
+      );
+    }
+
+    if (pendingBets.length === 0) {
+      return { matchId, settledCount: 0, voidedCount: 0, bets: [] };
+    }
+
+    const settledAt = new Date();
+    let settledCount = 0;
+    let voidedCount = 0;
+    for (const bet of pendingBets) {
+      const resolvedStatus = this.getResolvedStatusByMatchResult(bet, match);
+      bet.status = resolvedStatus;
+      bet.payoutAmount = this.calculatePayout(bet, resolvedStatus);
+      bet.settledAt = settledAt;
+      if (resolvedStatus === BetStatus.VOIDED) voidedCount += 1;
+      else settledCount += 1;
+    }
+    const saved = await this.betRepository.save(pendingBets);
+    return {
+      matchId,
+      settledCount,
+      voidedCount,
+      bets: this.betMapper.toResponseDtoList(saved),
+    };
   }
 
   /**
@@ -239,14 +316,24 @@ export class BetsService {
   }
 
   /**
-   * Generates system odds for a simulated bet placement.
+   * Generates deterministic system odds for a match selection.
    *
-   * @returns Generated odds.
+   * @param matchId - Match identifier.
+   * @param selection - Selected outcome.
+   * @returns Deterministic odds for the match and selection.
    */
-  private generateSystemOdds(): number {
-    const min = 1.2;
-    const max = 3.5;
-    return Number((Math.random() * (max - min) + min).toFixed(3));
+  private generateSystemOdds(matchId: number, selection: string): number {
+    const normalized = selection.trim().toUpperCase();
+    const baseOdds: Record<string, number> = {
+      HOME: 1.8,
+      DRAW: 3.2,
+      AWAY: 2.4,
+    };
+    const selectionCode = normalized
+      .split('')
+      .reduce((accumulator, character) => accumulator + character.charCodeAt(0), 0);
+    const offset = ((matchId * 13 + selectionCode) % 25) * 0.01;
+    return Number((baseOdds[normalized] + offset).toFixed(3));
   }
 
   /**
@@ -272,6 +359,26 @@ export class BetsService {
     match: Match,
     requestedStatus: BetStatus.WON | BetStatus.LOST | BetStatus.VOIDED,
   ): BetStatus.WON | BetStatus.LOST | BetStatus.VOIDED {
+    if (requestedStatus === BetStatus.VOIDED) return BetStatus.VOIDED;
+    const resolved = this.getResolvedStatusByMatchResult(bet, match);
+    if (resolved === BetStatus.VOIDED) return BetStatus.VOIDED;
+    if (requestedStatus !== resolved) {
+      throw ApplicationErrors.conflict('The requested settlement status does not match the official result');
+    }
+    return resolved;
+  }
+
+  /**
+   * Calculates the final status of a bet from the official match result.
+   *
+   * @param bet - Bet to evaluate.
+   * @param match - Match with an official result.
+   * @returns The resolved bet status.
+   */
+  private getResolvedStatusByMatchResult(
+    bet: Bet,
+    match: Match,
+  ): BetStatus.WON | BetStatus.LOST | BetStatus.VOIDED {
     if (match.state === MatchState.INACTIVE) return BetStatus.VOIDED;
     const homeScore = match.homeScore;
     const awayScore = match.awayScore;
@@ -284,11 +391,7 @@ export class BetsService {
     else result = 'DRAW';
 
     const won = bet.selection.trim().toUpperCase() === result;
-    const resolved = won ? BetStatus.WON : BetStatus.LOST;
-    if (requestedStatus !== BetStatus.VOIDED && requestedStatus !== resolved) {
-      throw ApplicationErrors.conflict('The requested settlement status does not match the official result');
-    }
-    return requestedStatus === BetStatus.VOIDED ? BetStatus.VOIDED : resolved;
+    return won ? BetStatus.WON : BetStatus.LOST;
   }
 
   /**

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "67867f1e-1ec7-4e20-a101-854f5fa6e89a",
     "name": "Backend Negocio - API completa",
-    "description": "Colección de endpoints del backend. Los nombres de las carpetas coinciden exactamente con los directorios de dominio en src. Configura Authorization manualmente en Postman (Bearer Token). baseUrl ya incluye el prefijo global /api. Los POST guardan IDs de respuesta en variables de colección. Las solicitudes DELETE y la finalización del partido son destructivas o dependen del orden; ejecútalas manualmente después de probar las operaciones relacionadas.",
+    "description": "Colección de endpoints del backend. Los nombres de las carpetas coinciden exactamente con los directorios de dominio en src. baseUrl ya incluye el prefijo global /api. Las carpetas nuevas requieren un JWT valido en la variable authToken; algunas operaciones requieren permisos ADMIN. Los POST guardan IDs de respuesta en variables de colección. Las solicitudes DELETE y la finalización del partido son destructivas o dependen del orden; ejecútalas manualmente después de probar las operaciones relacionadas.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -32,7 +32,14 @@
     { "key": "scheduledPlayerTeamId", "value": "", "type": "string" },
     { "key": "annotationId", "value": "", "type": "string" },
     { "key": "today", "value": "", "type": "string" },
-    { "key": "futureDate", "value": "", "type": "string" }
+    { "key": "futureDate", "value": "", "type": "string" },
+    { "key": "authToken", "value": "", "type": "string" },
+    { "key": "ballId", "value": "", "type": "string" },
+    { "key": "paymentMethodId", "value": "", "type": "string" },
+    { "key": "fanPaymentMethodId", "value": "", "type": "string" },
+    { "key": "betMatchId", "value": "", "type": "string" },
+    { "key": "betId", "value": "", "type": "string" },
+    { "key": "cancelBetId", "value": "", "type": "string" }
   ],
   "item": [
     {
@@ -834,6 +841,208 @@
           }
         },
         { "name": "DELETE - Anular anotación (manual)", "request": { "method": "DELETE", "url": "{{baseUrl}}/annotations/{{annotationId}}" } }
+      ]
+    },
+    {
+      "name": "fans",
+      "description": "Endpoints del perfil propio. Requieren authToken y permiso sobre fans/me. Ejecuta POST una sola vez por usuario.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{authToken}}", "type": "string" }]
+      },
+      "item": [
+        { "name": "POST - Crear perfil del fan (una vez por usuario)", "request": { "method": "POST", "url": "{{baseUrl}}/fans/me" } },
+        { "name": "GET - Consultar mi perfil", "request": { "method": "GET", "url": "{{baseUrl}}/fans/me" } },
+        {
+          "name": "PATCH - Activar mi perfil",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"isActive\": true\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/fans/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "balls",
+      "description": "Requiere matchId. La base permite una sola pelota por partido; ejecuta POST solo una vez.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{authToken}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "POST - Crear pelota para el partido (una vez por partido)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('ballId', pm.response.json().ballId);"] } }],
+          "request": { "method": "POST", "url": "{{baseUrl}}/matches/{{matchId}}/ball" }
+        },
+        {
+          "name": "GET - Consultar pelota del partido",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('ballId', pm.response.json().ballId);"] } }],
+          "request": { "method": "GET", "url": "{{baseUrl}}/matches/{{matchId}}/ball" }
+        }
+      ]
+    },
+    {
+      "name": "spatial-positions",
+      "description": "Para crear una posicion primero crea/consulta la pelota del matchId. Usa exactamente uno de ballId o playerId.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{authToken}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "POST - Registrar posicion de la pelota",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"matchId\": {{matchId}},\n  \"ballId\": {{ballId}},\n  \"x\": 50,\n  \"y\": 50\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/spatial-positions"
+          }
+        },
+        { "name": "GET - Consultar ultima posicion de la pelota", "request": { "method": "GET", "url": "{{baseUrl}}/matches/{{matchId}}/positions/latest?ballId={{ballId}}" } },
+        { "name": "GET - Consultar historial de posiciones de la pelota", "request": { "method": "GET", "url": "{{baseUrl}}/matches/{{matchId}}/positions?ballId={{ballId}}" } },
+        { "name": "GET - Consultar todo el historial de posiciones del partido", "request": { "method": "GET", "url": "{{baseUrl}}/matches/{{matchId}}/positions" } }
+      ]
+    },
+    {
+      "name": "payment-methods",
+      "description": "Catalogo global. La creacion, modificacion o eliminacion puede requerir rol ADMIN. El DELETE se deja como operacion manual.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{authToken}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "POST - Crear metodo de pago",
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('runSuffix', Date.now().toString());"] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('paymentMethodId', pm.response.json().paymentMethodId);"] } }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Tarjeta Postman {{runSuffix}}\",\n  \"description\": \"Metodo para pruebas de Postman\",\n  \"type\": \"CARD\",\n  \"status\": \"ACTIVE\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/payment-methods"
+          }
+        },
+        { "name": "GET - Listar metodos de pago", "request": { "method": "GET", "url": "{{baseUrl}}/payment-methods" } },
+        { "name": "GET - Consultar metodo de pago", "request": { "method": "GET", "url": "{{baseUrl}}/payment-methods/{{paymentMethodId}}" } },
+        {
+          "name": "PATCH - Actualizar metodo de pago",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"description\": \"Metodo actualizado desde Postman\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/payment-methods/{{paymentMethodId}}"
+          }
+        },
+        { "name": "DELETE - Eliminar o desactivar metodo de pago (manual)", "request": { "method": "DELETE", "url": "{{baseUrl}}/payment-methods/{{paymentMethodId}}" } }
+      ]
+    },
+    {
+      "name": "fan-payment-methods",
+      "description": "Endpoints de medios de pago del usuario autenticado. Crea antes el perfil fan y un metodo del catalogo. Requiere authToken.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{authToken}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "POST - Asociar metodo de pago al fan",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('fanPaymentMethodId', pm.response.json().fanPaymentMethodId);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"paymentMethodId\": {{paymentMethodId}},\n  \"alias\": \"Tarjeta Postman {{runSuffix}}\",\n  \"maskedReference\": \"**** 4242\",\n  \"isDefault\": true\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/fans/me/payment-methods"
+          }
+        },
+        { "name": "GET - Listar mis metodos de pago", "request": { "method": "GET", "url": "{{baseUrl}}/fans/me/payment-methods" } },
+        { "name": "GET - Consultar mi metodo de pago", "request": { "method": "GET", "url": "{{baseUrl}}/fans/me/payment-methods/{{fanPaymentMethodId}}" } },
+        {
+          "name": "PATCH - Actualizar mi metodo de pago",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"alias\": \"Tarjeta actualizada {{runSuffix}}\",\n  \"isDefault\": true\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/fans/me/payment-methods/{{fanPaymentMethodId}}"
+          }
+        },
+        { "name": "DELETE - Eliminar o desactivar mi metodo (manual)", "request": { "method": "DELETE", "url": "{{baseUrl}}/fans/me/payment-methods/{{fanPaymentMethodId}}" } }
+      ]
+    },
+    {
+      "name": "bets",
+      "description": "Requiere perfil fan activo, metodo de pago asociado y un partido PROGRAMMED con ambos equipos. Ejecuta cancelacion antes de registrar el resultado y liquidar.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{authToken}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "POST - Crear partido PROGRAMMED para pruebas de apuestas (setup)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('betMatchId', pm.response.json().matchId);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"duration\": \"90 minutos\",\n  \"state\": \"PROGRAMMED\",\n  \"homeTeamId\": {{teamAId}},\n  \"awayTeamId\": {{teamBId}},\n  \"phaseId\": {{groupPhaseId}},\n  \"isThirdPlace\": false\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/matches"
+          }
+        },
+        {
+          "name": "POST - Crear apuesta para liquidacion",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('betId', pm.response.json().betId);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"matchId\": {{betMatchId}},\n  \"fanPaymentMethodId\": {{fanPaymentMethodId}},\n  \"selection\": \"HOME\",\n  \"stake\": 1000\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/bets"
+          }
+        },
+        {
+          "name": "POST - Crear apuesta para cancelacion",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('cancelBetId', pm.response.json().betId);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"matchId\": {{betMatchId}},\n  \"fanPaymentMethodId\": {{fanPaymentMethodId}},\n  \"selection\": \"DRAW\",\n  \"stake\": 500\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/bets"
+          }
+        },
+        { "name": "GET - Listar mis apuestas", "request": { "method": "GET", "url": "{{baseUrl}}/fans/me/bets" } },
+        { "name": "GET - Listar apuestas del partido", "request": { "method": "GET", "url": "{{baseUrl}}/matches/{{betMatchId}}/bets" } },
+        { "name": "GET - Listar todas las apuestas", "request": { "method": "GET", "url": "{{baseUrl}}/bets" } },
+        { "name": "GET - Listar apuestas filtradas por partido", "request": { "method": "GET", "url": "{{baseUrl}}/bets?matchId={{betMatchId}}" } },
+        { "name": "GET - Consultar apuesta", "request": { "method": "GET", "url": "{{baseUrl}}/bets/{{betId}}" } },
+        {
+          "name": "PATCH - Cancelar apuesta antes del inicio",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/bets/{{cancelBetId}}/cancel"
+          }
+        },
+        {
+          "name": "PATCH - Registrar resultado del partido (requisito para liquidar)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"homeScore\": 2,\n  \"awayScore\": 1\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/matches/{{betMatchId}}/result"
+          }
+        },
+        {
+          "name": "PATCH - Liquidar apuesta ganadora",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"WON\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/bets/{{betId}}/settle"
+          }
+        }
       ]
     }
   ]
