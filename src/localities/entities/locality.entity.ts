@@ -53,6 +53,9 @@ export class Locality {
   @Column({ name: 'capacity', type: 'int' })
   capacity!: number;
 
+  @Column({ name: 'ticket_price', type: 'decimal', precision: 12, scale: 2, nullable: true })
+  ticketPrice!: string | null;
+
   @Column({
     name: 'status',
     type: 'varchar',

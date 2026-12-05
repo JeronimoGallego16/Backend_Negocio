@@ -35,6 +35,11 @@ export class CreateLocalityDto {
   capacity!: number;
 
   @IsOptional()
+  @IsString()
+  @Matches(/^(?=.*[1-9])(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/)
+  ticketPrice?: string | null;
+
+  @IsOptional()
   @IsIn(Object.values(LocalityStatus))
   status?: LocalityStatus;
 }

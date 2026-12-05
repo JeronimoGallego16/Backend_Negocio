@@ -6,6 +6,7 @@ export class MatchResponseDto {
   duration!: string;
   state!: string;
   phaseId?: number;
+  scenarioId!: number | null;
   homeTeamId!: number | null;
   awayTeamId!: number | null;
   homeScore?: number | null;

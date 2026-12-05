@@ -24,6 +24,7 @@ export class LocalityMapper {
       type: dto.type,
       description: dto.description?.trim() || null,
       capacity: dto.capacity,
+      ticketPrice: dto.ticketPrice ?? null,
       status: dto.status ?? LocalityStatus.ACTIVE,
     });
   }
@@ -42,6 +43,7 @@ export class LocalityMapper {
       entity.description = dto.description?.trim() || null;
     }
     if (dto.capacity !== undefined) entity.capacity = dto.capacity;
+    if (dto.ticketPrice !== undefined) entity.ticketPrice = dto.ticketPrice;
     if (dto.status !== undefined) entity.status = dto.status;
     return entity;
   }
@@ -60,6 +62,7 @@ export class LocalityMapper {
       type: entity.type,
       description: entity.description ?? null,
       capacity: entity.capacity,
+      ticketPrice: entity.ticketPrice ?? null,
       status: entity.status,
       createdAt: entity.createdAt,
       updatedAt: entity.updatedAt,

@@ -42,10 +42,13 @@ import { Locality } from './localities/entities/locality.entity';
 import { LocalitiesModule } from './localities/localities.module';
 import { Fan } from './fans/entities/fan.entity';
 import { FansModule } from './fans/fans.module';
+import { ProfilesModule } from './profiles/profiles.module';
 import { Ball } from './balls/entities/ball.entity';
 import { BallsModule } from './balls/balls.module';
 import { SpatialPosition } from './spatial-positions/entities/spatial-position.entity';
 import { SpatialPositionsModule } from './spatial-positions/spatial-positions.module';
+import { Purchase } from './purchases/entities/purchase.entity';
+import { Ticket } from './tickets/entities/ticket.entity';
 
 @Module({
   imports: [
@@ -82,6 +85,8 @@ import { SpatialPositionsModule } from './spatial-positions/spatial-positions.mo
           Fan,
           Ball,
           SpatialPosition,
+          Purchase,
+          Ticket,
         ],
         synchronize: false,
       }),
@@ -104,6 +109,7 @@ import { SpatialPositionsModule } from './spatial-positions/spatial-positions.mo
     TournamentScenariosModule,
     LocalitiesModule,
     FansModule,
+    ProfilesModule,
     BallsModule,
     SpatialPositionsModule,
   ],

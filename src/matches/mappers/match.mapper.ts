@@ -19,6 +19,7 @@ export class MatchMapper {
     const entity = Object.assign(new Match(), {
       duration: dto.duration,
       state: dto.state,
+      scenarioId: dto.scenarioId ?? null,
       homeScore: dto.homeScore,
       awayScore: dto.awayScore,
       roundName: dto.roundName,
@@ -49,6 +50,7 @@ export class MatchMapper {
   mergeEntity(entity: Match, dto: MatchDto): Match {
     if (dto.duration !== undefined) entity.duration = dto.duration;
     if (dto.state !== undefined) entity.state = dto.state;
+    if (dto.scenarioId !== undefined) entity.scenarioId = dto.scenarioId;
     if (dto.homeScore !== undefined) entity.homeScore = dto.homeScore;
     if (dto.awayScore !== undefined) entity.awayScore = dto.awayScore;
     if (dto.roundName !== undefined) entity.roundName = dto.roundName;
@@ -83,6 +85,7 @@ export class MatchMapper {
       duration: entity.duration,
       state: entity.state,
       phaseId: entity.phase?.phaseId,
+      scenarioId: entity.scenarioId ?? null,
       homeTeamId: entity.homeTeam?.teamId ?? null,
       awayTeamId: entity.awayTeam?.teamId ?? null,
       homeScore: entity.homeScore,

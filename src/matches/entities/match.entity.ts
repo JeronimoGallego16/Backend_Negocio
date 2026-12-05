@@ -10,6 +10,7 @@ import type { Relation } from 'typeorm';
 import { Annotation } from '../../annotations/entities/annotation.entity';
 import { Phase } from '../../phases/entities/phase.entity';
 import { Team } from '../../teams/entities/team.entity';
+import { Scenario } from '../../scenarios/entities/scenario.entity';
 
 /**
  * Database entity representing a match.
@@ -67,6 +68,13 @@ export class Match {
   })
   @JoinColumn({ name: 'phase_id' })
   phase?: Phase;
+
+  @Column({ name: 'scenario_id', type: 'int', nullable: true })
+  scenarioId!: number | null;
+
+  @ManyToOne(() => Scenario, { nullable: true, onDelete: 'NO ACTION' })
+  @JoinColumn({ name: 'scenario_id', referencedColumnName: 'scenarioId' })
+  scenario?: Relation<Scenario | null>;
 
   @ManyToOne(() => Team, (team) => team.homeMatches, {
     cascade: false,

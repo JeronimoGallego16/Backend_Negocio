@@ -9,6 +9,7 @@ import { MatchesService } from './matches.service';
 import { Tournament } from '../tournaments/entities/tournament.entity';
 import { TeamSport } from '../team-sports/entities/team-sport.entity';
 import { Annotation } from '../annotations/entities/annotation.entity';
+import { Scenario } from '../scenarios/entities/scenario.entity';
 
 /**
  * NestJS module for the matches domain.
@@ -22,6 +23,7 @@ import { Annotation } from '../annotations/entities/annotation.entity';
       TeamSport,
       Tournament,
       Annotation,
+      Scenario,
     ]),
   ],
   controllers: [MatchesController],
