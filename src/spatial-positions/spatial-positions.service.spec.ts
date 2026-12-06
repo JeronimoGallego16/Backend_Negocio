@@ -29,6 +29,7 @@ describe('SpatialPositionsService', () => {
   );
   const match = Object.assign(new MatchResponseDto(), {
     matchId: 7,
+    state: 'ACTIVE',
     homeTeamId: 1,
     awayTeamId: 2,
   });
@@ -60,6 +61,25 @@ describe('SpatialPositionsService', () => {
     await expect(
       service.create({ matchId: 7, ballId: 5, x: 1, y: 2 }),
     ).rejects.toMatchObject({ code: ApplicationErrorCode.INVALID_INPUT });
+    expect(positions.save).not.toHaveBeenCalled();
+  });
+
+  it('rejects positions when the match is not active', async () => {
+    matches.findOne.mockResolvedValue(Object.assign(new MatchResponseDto(), {
+      ...match, state: 'FINISHED',
+    }));
+    await expect(service.create({ matchId: 7, ballId: 5, x: 1, y: 2 }))
+      .rejects.toMatchObject({ code: ApplicationErrorCode.INVALID_INPUT });
+    expect(positions.save).not.toHaveBeenCalled();
+  });
+
+  it('does not save any batch positions if one target is invalid', async () => {
+    balls.findOneBy.mockResolvedValue(Object.assign(new Ball(), { ballId: 5 }));
+    playerTeams.belongsToTeam.mockResolvedValue(false);
+    await expect(service.createBatch([
+      { matchId: 7, ballId: 5, x: 1, y: 2 },
+      { matchId: 7, playerId: 3, x: 3, y: 4 },
+    ])).rejects.toMatchObject({ code: ApplicationErrorCode.INVALID_INPUT });
     expect(positions.save).not.toHaveBeenCalled();
   });
 

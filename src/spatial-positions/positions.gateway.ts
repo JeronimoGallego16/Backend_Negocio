@@ -9,6 +9,7 @@ import type { Namespace, Socket } from 'socket.io';
 import { SecurityGuard } from '../common/guards/security.guard';
 import { MatchesService } from '../matches/matches.service';
 import { SpatialPosition } from './entities/spatial-position.entity';
+import type { TrackingService } from './tracking.service';
 
 @WebSocketGateway({
   namespace: '/positions',
@@ -61,6 +62,7 @@ export class PositionsGateway implements OnGatewayInit, OnGatewayConnection {
   private async validateCredential(
     handshake: Socket['handshake'],
     matchId: number,
+    resource = 'positions',
   ): Promise<void> {
     const token: unknown = handshake.auth.token;
     if (
@@ -70,7 +72,7 @@ export class PositionsGateway implements OnGatewayInit, OnGatewayConnection {
       throw new Error('Invalid token');
     }
     await this.security.validate({
-      path: `/api/matches/${matchId}/positions`,
+      path: `/api/matches/${matchId}/${resource}`,
       method: 'GET',
       headers: {
         ...handshake.headers,
@@ -87,14 +89,31 @@ export class PositionsGateway implements OnGatewayInit, OnGatewayConnection {
   }
 
   async emitPosition(position: SpatialPosition): Promise<void> {
+    await this.emitPositions([position]);
+  }
+
+  async emitPositions(
+    positions: SpatialPosition[],
+    snapshot?: Awaited<ReturnType<TrackingService['snapshot']>>,
+  ): Promise<void> {
+    const matchId = positions[0].matchId;
     const clients = await this.server
-      .in(`match:${position.matchId}`)
+      .in(`match:${matchId}`)
       .fetchSockets();
     await Promise.all(
       clients.map(async (client) => {
         try {
-          await this.validateCredential(client.handshake, position.matchId);
-          client.emit('position.updated', position);
+          await this.validateCredential(client.handshake, matchId);
+          if (snapshot) {
+            try {
+              await this.validateCredential(client.handshake, matchId, 'tracking');
+              client.emit('tracking.updated', snapshot);
+            } catch (error: unknown) {
+              if (!(error instanceof HttpException)) throw error;
+              this.logger.warn('Socket tracking authorization failed; snapshot withheld');
+            }
+          }
+          for (const position of positions) client.emit('position.updated', position);
         } catch (error: unknown) {
           if (!(error instanceof HttpException)) throw error;
           this.logger.warn(

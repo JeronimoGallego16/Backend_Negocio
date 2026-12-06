@@ -18,6 +18,7 @@ import { SpatialPosition } from '../src/spatial-positions/entities/spatial-posit
 import { PositionsGateway } from '../src/spatial-positions/positions.gateway';
 import { SpatialPositionsController } from '../src/spatial-positions/spatial-positions.controller';
 import { SpatialPositionsService } from '../src/spatial-positions/spatial-positions.service';
+import { TrackingService } from '../src/spatial-positions/tracking.service';
 
 describe('Position HTTP and Socket.IO integration', () => {
   let app: INestApplication<App>;
@@ -32,7 +33,11 @@ describe('Position HTTP and Socket.IO integration', () => {
     y: 30,
     recordedAt: new Date('2026-01-01T00:00:00Z'),
   });
-  const positions = { create: jest.fn<SpatialPositionsService['create']>() };
+  const positions = {
+    create: jest.fn<SpatialPositionsService['create']>(),
+    createBatch: jest.fn<SpatialPositionsService['createBatch']>(),
+  };
+  const tracking = { snapshot: jest.fn<TrackingService['snapshot']>() };
   const matches = { findOne: jest.fn<MatchesService['findOne']>() };
 
   beforeAll(async () => {
@@ -46,6 +51,7 @@ describe('Position HTTP and Socket.IO integration', () => {
           useValue: new ConfigService({ MS_SECURITY: 'http://security' }),
         },
         { provide: SpatialPositionsService, useValue: positions },
+        { provide: TrackingService, useValue: tracking },
         { provide: MatchesService, useValue: matches },
       ],
     }).compile();
@@ -120,6 +126,77 @@ describe('Position HTTP and Socket.IO integration', () => {
       new Promise((resolve) => socket.once('connect_error', resolve)),
     ).resolves.toBeInstanceOf(Error);
     expect(socket.connected).toBe(false);
+  });
+
+  it('broadcasts a batch and its roster after saving and checking tracking permission', async () => {
+    const security = jest.spyOn(axios, 'post')
+      .mockResolvedValue({ data: { allowed: true, userId: 17 } });
+    matches.findOne.mockResolvedValue(Object.assign(new MatchResponseDto(), { matchId: 7 }));
+    const snapshot = {
+      matchId: 7, state: 'ACTIVE', sport: { sportId: 1, name: 'Fútbol' },
+      teams: [{ teamId: 1, name: 'Local' }, { teamId: 2, name: 'Visitante' }],
+      players: [], ball: { ballId: 5, isActive: true }, positions: [],
+    };
+    tracking.snapshot.mockResolvedValue(snapshot);
+    positions.createBatch.mockResolvedValue([position]);
+    const socket = io(`http://127.0.0.1:${port}/positions`, {
+      transports: ['websocket'], reconnection: false,
+      query: { matchId: '7' }, auth: { token: 'valid' },
+    });
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once('subscribed', () => resolve());
+      socket.once('connect_error', reject);
+    });
+    const roster = new Promise((resolve) => socket.once('tracking.updated', resolve));
+    const updated = new Promise((resolve) => socket.once('position.updated', resolve));
+    await request(app.getHttpServer())
+      .post('/api/spatial-positions/batch')
+      .set('Authorization', 'Bearer valid')
+      .send({ positions: [{ matchId: 7, ballId: 5, x: 10, y: 30 }] })
+      .expect(201);
+    await expect(roster).resolves.toMatchObject({ sport: { name: 'Fútbol' } });
+    await expect(updated).resolves.toMatchObject({ matchId: 7, ballId: 5 });
+    expect(positions.createBatch).toHaveBeenCalledTimes(1);
+    expect(security).toHaveBeenCalledWith(
+      expect.any(String),
+      { url: '/api/matches/7/tracking', method: 'GET' },
+      expect.any(Object),
+    );
+  });
+
+  it('does not disclose the roster to a socket without tracking permission', async () => {
+    jest.spyOn(axios, 'post')
+      .mockResolvedValueOnce({ data: { allowed: true, userId: 17 } })
+      .mockResolvedValueOnce({ data: { allowed: true, userId: 17 } })
+      .mockResolvedValueOnce({ data: { allowed: true, userId: 17 } })
+      .mockResolvedValueOnce({ data: { allowed: false } });
+    matches.findOne.mockResolvedValue(Object.assign(new MatchResponseDto(), { matchId: 7 }));
+    tracking.snapshot.mockResolvedValue({
+      matchId: 7, state: 'ACTIVE', sport: { sportId: 1, name: 'Fútbol' },
+      teams: [{ teamId: 1, name: 'Local' }, { teamId: 2, name: 'Visitante' }],
+      players: [], ball: null, positions: [],
+    });
+    positions.createBatch.mockResolvedValue([position]);
+    const socket = io(`http://127.0.0.1:${port}/positions`, {
+      transports: ['websocket'], reconnection: false,
+      query: { matchId: '7' }, auth: { token: 'valid' },
+    });
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once('subscribed', () => resolve());
+      socket.once('connect_error', reject);
+    });
+    const roster = jest.fn();
+    socket.on('tracking.updated', roster);
+    const updated = new Promise((resolve) => socket.once('position.updated', resolve));
+    await request(app.getHttpServer())
+      .post('/api/spatial-positions/batch')
+      .set('Authorization', 'Bearer valid')
+      .send({ positions: [{ matchId: 7, ballId: 5, x: 10, y: 30 }] })
+      .expect(201);
+    await updated;
+    expect(roster).not.toHaveBeenCalled();
   });
 
   it('rejects a browser connection from a different origin', async () => {

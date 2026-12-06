@@ -8,15 +8,20 @@ import { SpatialPositionsService } from './spatial-positions.service';
 import { SecurityGuard } from '../common/guards/security.guard';
 import { PositionsGateway } from './positions.gateway';
 import { SpatialPositionsController } from './spatial-positions.controller';
+import { Phase } from '../phases/entities/phase.entity';
+import { Team } from '../teams/entities/team.entity';
+import { Tournament } from '../tournaments/entities/tournament.entity';
+import { TrackingController } from './tracking.controller';
+import { TrackingService } from './tracking.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([SpatialPosition, Ball]),
+    TypeOrmModule.forFeature([SpatialPosition, Ball, Phase, Team, Tournament]),
     MatchesModule,
     PlayerTeamsModule,
   ],
-  controllers: [SpatialPositionsController],
-  providers: [SpatialPositionsService, PositionsGateway, SecurityGuard],
+  controllers: [SpatialPositionsController, TrackingController],
+  providers: [SpatialPositionsService, PositionsGateway, SecurityGuard, TrackingService],
   exports: [SpatialPositionsService],
 })
 export class SpatialPositionsModule {}

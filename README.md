@@ -160,7 +160,13 @@ verified.
 `POST /api/payments/epayco/confirmation` is public only for ePayco callbacks.
 It validates the signature, obtains the authoritative transaction from ePayco,
 checks the merchant, invoice, amount, currency and test flag, and only then
-processes it. Approved payments and tickets are recorded atomically and
+processes it. If the legacy reference lookup cannot find a transaction, it
+uses the authenticated transaction lookup used by ePayco's official
+WooCommerce integration, with the configured public and private keys. Both
+lookups must match the signed reference, transaction ID, amount and currency;
+the authenticated lookup also requires a valid invoice and explicit test
+mode. A missing or unrecognized state is never treated as approved.
+Approved payments and tickets are recorded atomically and
 idempotently. Other provider states are recorded as `OBSERVED` without issuing
 tickets; the purchase remains pending until it expires or a payment is
 approved. `GET /api/purchases/:reference` includes `paymentAttempts`, with
@@ -188,36 +194,43 @@ and [confirmation documentation](https://docs.davipay.com/docs/checkout-respuest
 ## Live positions
 
 `POST /api/spatial-positions` accepts `matchId`, `x`, `y`, and exactly one of
-`ballId` or `playerId`. Coordinates are between 0 and 100. A player must
+`ballId` or `playerId`. The match must be `ACTIVE`. Coordinates are between 0 and 100. A player must
 currently belong to one of the match teams, using the same UTC date convention
 as annotations. An active ball must belong to the match. The backend saves
 the position before broadcasting it. `GET /api/matches/:id/positions` returns
 history, optionally filtered with `ballId` or `playerId`; add `/latest` and
-exactly one filter to retrieve the latest position.
+exactly one filter to retrieve the latest position. `POST /api/spatial-positions/batch`
+accepts `{ "positions": [...] }` for a single match; all positions are validated
+before saving. `GET /api/matches/:id/tracking` returns the sport, teams, current
+players, ball and latest saved positions. A match needs a phase and both teams.
 
 The Socket.IO namespace `/positions` requires a valid security cookie or an
 `auth.token` JWT and a positive `matchId` query parameter. Security authorizes
 `GET /api/matches/:id/positions` before joining that match's room; `subscribed`
 confirms the join, and `position.updated` carries the saved position. The
 backend revalidates the credential and permission before each delivery and
-disconnects a client when authorization fails. Configure `FRONTEND_ORIGIN` to
+disconnects a client when authorization fails. Batch submissions also publish
+`tracking.updated` with the current roster to subscribers authorized for
+`GET /api/matches/:id/tracking`. Configure `FRONTEND_ORIGIN` to
 the frontend origin. `ADMIN` may send positions; `ADMIN` and `CONSULTOR` may
 read them.
 
-The frontend offers **Live positions** from the matches page. It loads the last
-saved ball position and receives subsequent updates via Socket.IO. An
-administrator can explicitly create the match's ball and submit coordinates
-between 0 and 100 using the manual test controls; no movement is generated
-automatically. To generate
-positions after creating a ball, configure `POSITION_TOKEN` in your local
-environment (never commit or share it), then run:
+The frontend offers a read-only **Live positions** board from the matches page.
+It restores current players' and ball's latest positions and receives updates
+via Socket.IO. Start the business backend and `ms_security`, then run:
 
 ```powershell
-python scripts\send_positions.py --url http://localhost:3000/api/spatial-positions --match-id 1 --ball-id 1 --interval 1
+python scripts\send_positions.py --url http://localhost:3000/api/spatial-positions --security-url http://localhost:8181/api --match-id 1 --interval 1
 ```
 
-Use actual match and ball IDs. Stop with Ctrl+C. Non-local endpoints must use
-HTTPS. The script stops on connection or authorization errors.
+Use an `ACTIVE` match with a phase, sport and teams. Sign in interactively as
+an authorized administrator with the 2FA code. If there is no ball, the script
+asks before creating one. It generates positions for all current players and
+the ball and asks for a new login when the session expires. Stop with Ctrl+C.
+Non-local endpoints must use HTTPS. Errors stop the script. Existing single-target
+commands using `--ball-id` or `--player-id` and `POSITION_TOKEN` remain supported;
+an externally supplied token cannot be renewed by the script. Never commit or
+share tokens.
 
 ## Tournament registrations
 

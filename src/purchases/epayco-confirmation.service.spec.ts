@@ -30,6 +30,14 @@ describe('EpaycoConfirmationService', () => {
     x_cod_response: '2',
     x_test_request: 'true',
   });
+  const authenticated = new EpaycoConfirmationService(new ConfigService({
+    EPAYCO_CUSTOMER_ID: '123', EPAYCO_P_KEY: 'test-key',
+    EPAYCO_PUBLIC_KEY: 'public-test', EPAYCO_PRIVATE_KEY: 'private-test',
+  }));
+  const apiflowData = () => ({
+    refPayco: '12345', receipt: 'transaction-1', invoice,
+    amount: '12500.25', currency: 'COP', status: 'Aceptada', testMode: true,
+  });
 
   afterEach(() => jest.restoreAllMocks());
 
@@ -62,6 +70,50 @@ describe('EpaycoConfirmationService', () => {
       await expect(service.verify(notification())).rejects.toMatchObject({ status: 503 });
     },
   );
+
+  it('uses the authenticated checkout lookup when the old validation API cannot find the transaction', async () => {
+    const get = jest.spyOn(axios, 'get')
+      .mockResolvedValueOnce({ data: { status: false } })
+      .mockResolvedValueOnce({ data: { success: true, data: apiflowData() } });
+    const post = jest.spyOn(axios, 'post').mockResolvedValue({ data: { token: 'provider-token' } });
+    await expect(authenticated.verify(notification())).resolves.toEqual({
+      reference: '12345', transactionId: 'transaction-1', invoice,
+      amount: '12500.25', currency: 'COP', responseCode: 1,
+    });
+    expect(post).toHaveBeenCalledWith(
+      'https://apify.epayco.co/login', {}, expect.objectContaining({ maxRedirects: 0 }),
+    );
+    expect(get).toHaveBeenNthCalledWith(
+      2, 'https://apiflow.epayco.co/payment/api/v1/transactions/12345',
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer provider-token' }) }),
+    );
+  });
+
+  it('never promotes a rejected transaction using the unsigned webhook state', async () => {
+    jest.spyOn(axios, 'get')
+      .mockResolvedValueOnce({ data: { status: false } })
+      .mockResolvedValueOnce({ data: { success: true, data: { ...apiflowData(), status: 'Rechazada' } } });
+    jest.spyOn(axios, 'post').mockResolvedValue({ data: { token: 'provider-token' } });
+    await expect(authenticated.verify(notification())).resolves.toMatchObject({ responseCode: 2 });
+  });
+
+  it.each([
+    { receipt: 'other' }, { refPayco: 'other' }, { amount: '1.00' },
+    { invoice: 'invalid' }, { currency: 'USD' }, { testMode: false },
+    { status: 'Desconocido' },
+  ])('rejects mismatched authenticated provider data: %p', async (changes) => {
+    jest.spyOn(axios, 'get')
+      .mockResolvedValueOnce({ data: { status: false } })
+      .mockResolvedValueOnce({ data: { success: true, data: { ...apiflowData(), ...changes } } });
+    jest.spyOn(axios, 'post').mockResolvedValue({ data: { token: 'provider-token' } });
+    await expect(authenticated.verify(notification())).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('fails closed if the authenticated lookup fails', async () => {
+    jest.spyOn(axios, 'get').mockResolvedValueOnce({ data: { status: false } });
+    jest.spyOn(axios, 'post').mockRejectedValue(new Error('offline'));
+    await expect(authenticated.verify(notification())).rejects.toMatchObject({ status: 503 });
+  });
 
   it('rejects invalid signatures before querying ePayco', async () => {
     const get = jest.spyOn(axios, 'get');

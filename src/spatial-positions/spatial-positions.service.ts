@@ -20,6 +20,25 @@ export class SpatialPositionsService {
   ) {}
 
   async create(dto: CreateSpatialPositionDto): Promise<SpatialPosition> {
+    return this.positions.save(await this.validatePosition(dto));
+  }
+
+  async createBatch(dtos: CreateSpatialPositionDto[]): Promise<SpatialPosition[]> {
+    if (!Array.isArray(dtos) || dtos.length === 0 || dtos.length > 200 ||
+        dtos.some((dto) => dto.matchId !== dtos[0].matchId)) {
+      throw ApplicationErrors.invalidInput('A batch must contain positions for one match');
+    }
+    const targets = new Set(dtos.map((dto) =>
+      dto.playerId != null ? `player:${dto.playerId}` : `ball:${dto.ballId}`,
+    ));
+    if (targets.size !== dtos.length) {
+      throw ApplicationErrors.invalidInput('A batch cannot contain duplicate tracked entities');
+    }
+    const validated = await Promise.all(dtos.map((dto) => this.validatePosition(dto)));
+    return this.positions.save(validated);
+  }
+
+  private async validatePosition(dto: CreateSpatialPositionDto): Promise<Partial<SpatialPosition>> {
     const playerId = dto.playerId ?? null;
     const ballId = dto.ballId ?? null;
     if (
@@ -41,6 +60,9 @@ export class SpatialPositionsService {
     }
 
     const match = await this.matches.findOne(dto.matchId);
+    if (match.state.trim().toUpperCase() !== 'ACTIVE') {
+      throw ApplicationErrors.invalidInput('Positions can only be recorded for an active match');
+    }
     if (ballId !== null) {
       const ball = await this.balls.findOneBy({
         ballId,
@@ -68,13 +90,13 @@ export class SpatialPositionsService {
       }
     }
 
-    return this.positions.save({
+    return {
       matchId: dto.matchId,
       playerId,
       ballId,
       x: dto.x,
       y: dto.y,
-    });
+    };
   }
 
   async findByMatch(

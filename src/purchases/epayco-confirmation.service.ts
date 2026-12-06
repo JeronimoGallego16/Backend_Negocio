@@ -70,10 +70,10 @@ export class EpaycoConfirmationService {
       (envelope.success !== true && envelope.status !== true) ||
       envelope.success === false || envelope.status === false
     ) {
-      this.logger.warn(
-        `La consulta de ePayco no confirmó la referencia (success=true: ${envelope.success === true}, status=true: ${envelope.status === true})`,
+      this.logger.log(
+        'Consultando la transacción de ePayco mediante la API autenticada',
       );
-      throw new ServiceUnavailableException('ePayco no confirmó la transacción');
+      return this.verifyApiflow(reference, transactionId, amount, currency);
     }
     const verified = this.record(envelope.data);
     const invoice = this.text(verified.x_id_invoice);
@@ -100,6 +100,81 @@ export class EpaycoConfirmationService {
       amount: verifiedAmount,
       currency: 'COP',
       responseCode: Number(responseCode),
+    };
+  }
+
+  private async verifyApiflow(
+    reference: string,
+    transactionId: string,
+    amount: string,
+    currency: string,
+  ): Promise<VerifiedEpaycoConfirmation> {
+    const publicKey = this.config.get<string>('EPAYCO_PUBLIC_KEY')?.trim();
+    const privateKey = this.config.get<string>('EPAYCO_PRIVATE_KEY')?.trim();
+    if (!publicKey || !privateKey) {
+      this.logger.error('Credenciales para consulta autenticada de ePayco no configuradas');
+      throw new ServiceUnavailableException('ePayco no confirmó la transacción');
+    }
+
+    let response: unknown;
+    try {
+      const login = await axios.post<unknown>('https://apify.epayco.co/login', {}, {
+        headers: {
+          Authorization: `Basic ${Buffer.from(`${publicKey}:${privateKey}`).toString('base64')}`,
+          'Content-Type': 'application/json',
+        },
+        timeout: 5000,
+        maxRedirects: 0,
+      });
+      const token = this.record(login.data).token;
+      if (typeof token !== 'string' || !token) throw new Error('Invalid provider token');
+      const result = await axios.get<unknown>(
+        `https://apiflow.epayco.co/payment/api/v1/transactions/${reference}`,
+        {
+          headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+          timeout: 5000,
+          maxRedirects: 0,
+        },
+      );
+      response = result.data;
+    } catch {
+      this.logger.error('No fue posible consultar la API autenticada de ePayco');
+      throw new ServiceUnavailableException('No fue posible verificar el pago');
+    }
+
+    const envelope = this.record(response);
+    if (envelope.success !== true) {
+      this.logger.warn('La API autenticada de ePayco no confirmó la transacción');
+      throw new ServiceUnavailableException('ePayco no confirmó la transacción');
+    }
+    const verified = this.record(envelope.data);
+    const states: Record<string, number> = {
+      Aceptada: 1, Rechazada: 2, Pendiente: 3, Fallida: 4,
+    };
+    const state = this.text(verified.status);
+    const responseCode = Object.hasOwn(states, state) ? states[state] : undefined;
+    const invoice = this.text(verified.invoice);
+    const verifiedAmount = this.text(verified.amount);
+    const testMode = this.text(verified.testMode).toLowerCase();
+    if (
+      this.text(verified.refPayco) !== reference ||
+      this.text(verified.receipt) !== transactionId ||
+      this.text(verified.currency) !== currency ||
+      !/^[0-9]+(?:\.[0-9]{1,2})?$/.test(verifiedAmount) ||
+      this.cents(verifiedAmount) !== this.cents(amount) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(invoice) ||
+      responseCode === undefined ||
+      !['true', '1', 'yes'].includes(testMode)
+    ) {
+      throw new BadRequestException('Los datos verificados de ePayco no coinciden');
+    }
+    return {
+      reference,
+      transactionId,
+      invoice,
+      amount: verifiedAmount,
+      currency: 'COP',
+      responseCode,
     };
   }
 
