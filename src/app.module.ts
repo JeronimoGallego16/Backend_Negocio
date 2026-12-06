@@ -46,6 +46,8 @@ import { Bet } from './bets/entities/bet.entity';
 import { BetsModule } from './bets/bets.module';
 import { Fan } from './fans/entities/fan.entity';
 import { FansModule } from './fans/fans.module';
+import { FanTeam } from './fan-teams/entities/fan-team.entity';
+import { FanTeamsModule } from './fan-teams/fan-teams.module';
 import { Ball } from './balls/entities/ball.entity';
 import { BallsModule } from './balls/balls.module';
 import { SpatialPosition } from './spatial-positions/entities/spatial-position.entity';
@@ -89,6 +91,7 @@ import { FanPaymentMethodsModule } from './fan-payment-methods/fan-payment-metho
           FanPaymentMethod,
           Bet,
           Fan,
+          FanTeam,
           Ball,
           SpatialPosition,
         ],
@@ -116,6 +119,7 @@ import { FanPaymentMethodsModule } from './fan-payment-methods/fan-payment-metho
     FanPaymentMethodsModule,
     BetsModule,
     FansModule,
+    FanTeamsModule,
     BallsModule,
     SpatialPositionsModule,
   ],

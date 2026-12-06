@@ -12,6 +12,8 @@ import {
 } from 'typeorm';
 import { Match } from '../../matches/entities/match.entity';
 import { TeamSport } from '../../team-sports/entities/team-sport.entity';
+import { FanTeam } from '../../fan-teams/entities/fan-team.entity';
+import type { Relation } from 'typeorm';
 
 /**
  * Database entity representing a tournament team.
@@ -61,4 +63,9 @@ export class Team {
     cascade: false,
   })
   teamSports?: TeamSport[];
+
+  @OneToMany(() => FanTeam, (fanTeam) => fanTeam.team, {
+    cascade: false,
+  })
+  fanTeams?: Relation<FanTeam[]>;
 }

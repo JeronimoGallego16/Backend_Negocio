@@ -2,9 +2,12 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  OneToMany,
   PrimaryColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import type { Relation } from 'typeorm';
+import { FanTeam } from '../../fan-teams/entities/fan-team.entity';
 
 @Entity('fans')
 export class Fan {
@@ -19,4 +22,9 @@ export class Fan {
 
   @UpdateDateColumn({ name: 'updated_at', type: 'datetime' })
   updatedAt!: Date;
+
+  @OneToMany(() => FanTeam, (fanTeam) => fanTeam.fan, {
+    cascade: false,
+  })
+  fanTeams?: Relation<FanTeam[]>;
 }
