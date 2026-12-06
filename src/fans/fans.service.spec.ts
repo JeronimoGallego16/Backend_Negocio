@@ -12,7 +12,9 @@ describe('FansService', () => {
   };
   const service = new FansService(repository as unknown as Repository<Fan>);
 
-  beforeEach(() => jest.resetAllMocks());
+  beforeEach(() => {
+    jest.resetAllMocks();
+  });
 
   it('creates a fan for the authenticated user without personal data', async () => {
     const fan = Object.assign(new Fan(), { userId: '17', isActive: true });

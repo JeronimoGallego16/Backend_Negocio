@@ -37,6 +37,14 @@ export class Player {
   @Column({ type: 'boolean', default: true })
   active!: boolean;
 
+  @Column({
+    name: 'user_id',
+    type: 'bigint',
+    nullable: true,
+    unique: true,
+  })
+  userId!: string | null;
+
   @OneToMany(() => PlayerSkill, (playerSkill) => playerSkill.player)
   skills!: Relation<PlayerSkill[]>;
 

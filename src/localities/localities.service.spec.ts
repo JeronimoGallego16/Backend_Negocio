@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import { validate } from 'class-validator';
 import { Repository } from 'typeorm';
 import { ApplicationError } from '../common/errors/application-error';
 import { Scenario } from '../scenarios/entities/scenario.entity';
@@ -9,6 +10,7 @@ import {
 } from './entities/locality.entity';
 import { LocalityMapper } from './mappers/locality.mapper';
 import { LocalitiesService } from './localities.service';
+import { CreateLocalityDto } from './dto/create-locality.dto';
 
 describe('LocalitiesService', () => {
   const localityRepository = {
@@ -113,5 +115,41 @@ describe('LocalitiesService', () => {
       }),
     ).rejects.toBeInstanceOf(ApplicationError);
     expect(localityRepository.findOne).not.toHaveBeenCalled();
+  });
+
+  it('preserves the configured ticket price as a decimal string', () => {
+    const mapper = new LocalityMapper();
+    const locality = mapper.toEntity(
+      { scenarioId: 4, name: 'VIP', type: LocalityType.VIP, capacity: 120, ticketPrice: '12500.50' },
+      scenario,
+    );
+    expect(mapper.toResponseDto(locality).ticketPrice).toBe('12500.50');
+    mapper.mergeEntity(locality, { ticketPrice: null });
+    expect(mapper.toResponseDto(locality).ticketPrice).toBeNull();
+  });
+
+  it.each(['0', '0.00', '-1', '1.999', '10000000000', '1e3'])(
+    'rejects invalid ticket price %s',
+    async (ticketPrice) => {
+      const dto = Object.assign(new CreateLocalityDto(), {
+        scenarioId: 4,
+        name: 'VIP',
+        type: LocalityType.VIP,
+        capacity: 120,
+        ticketPrice,
+      });
+      expect((await validate(dto)).some((error) => error.property === 'ticketPrice')).toBe(true);
+    },
+  );
+
+  it('accepts a positive price below one unit', async () => {
+    const dto = Object.assign(new CreateLocalityDto(), {
+      scenarioId: 4,
+      name: 'VIP',
+      type: LocalityType.VIP,
+      capacity: 120,
+      ticketPrice: '0.01',
+    });
+    expect(await validate(dto)).toHaveLength(0);
   });
 });

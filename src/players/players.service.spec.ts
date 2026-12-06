@@ -119,6 +119,48 @@ describe('player domain services', () => {
     ).rejects.toMatchObject({ code: ApplicationErrorCode.CONFLICT });
   });
 
+  it('links a new player to the authenticated user once', async () => {
+    const save = jest
+      .fn()
+      .mockImplementation(async (entity: Player) =>
+        Object.assign(entity, { playerId: 9 }),
+      );
+    const entityRepository = {
+      save,
+      existsBy: jest
+        .fn()
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(true),
+    } as unknown as Repository<Player>;
+    const playersRepository = {
+      existsByIdentification: jest.fn().mockResolvedValue(false),
+      existsByEmail: jest.fn().mockResolvedValue(false),
+    } as unknown as PlayersRepository;
+    const service = new PlayersService(
+      entityRepository,
+      playersRepository,
+      new PlayerMapper(),
+    );
+    const dto = {
+      name: 'Ana',
+      lastName: 'Pérez',
+      birthDate: '2000-01-01',
+      gender: Gender.FEMALE,
+      email: 'ana@example.com',
+      identification: 'ID-9',
+    };
+
+    await expect(service.createOwn(5, dto)).resolves.toMatchObject({
+      playerId: 9,
+    });
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: '5' }),
+    );
+    await expect(service.createOwn(5, dto)).rejects.toMatchObject({
+      code: ApplicationErrorCode.CONFLICT,
+    });
+  });
+
   it('assigns a skill once and rejects the same player-skill pair', async () => {
     const assignment = Object.assign(new PlayerSkill(), {
       playerSkillId: 3,

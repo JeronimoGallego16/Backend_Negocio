@@ -10,6 +10,7 @@ export class LocalityResponseDto {
   type!: LocalityType;
   description!: string | null;
   capacity!: number;
+  ticketPrice!: string | null;
   status!: LocalityStatus;
   createdAt!: Date;
   updatedAt!: Date;

@@ -9,7 +9,9 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Req,
 } from '@nestjs/common';
+import type { AuthenticatedRequest } from '../common/guards/security.guard';
 import { PlayerDto } from './dto/player.dto';
 import { PlayerResponseDto } from './dto/player-response.dto';
 import { PlayersService } from './players.service';
@@ -21,6 +23,19 @@ export class PlayersController {
   @Post()
   create(@Body() dto: PlayerDto): Promise<PlayerResponseDto> {
     return this.playersService.create(dto);
+  }
+
+  @Post('me')
+  createOwn(
+    @Req() request: AuthenticatedRequest,
+    @Body() dto: PlayerDto,
+  ): Promise<PlayerResponseDto> {
+    return this.playersService.createOwn(request.authenticatedUserId, dto);
+  }
+
+  @Get('me')
+  findOwn(@Req() request: AuthenticatedRequest): Promise<PlayerResponseDto> {
+    return this.playersService.findOwn(request.authenticatedUserId);
   }
 
   @Get()

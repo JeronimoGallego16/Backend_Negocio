@@ -8,8 +8,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
 import axios from 'axios';
 import { Request } from 'express';
+import { SERVICE_ROUTE } from './service-token.guard';
 
 interface PermissionValidationResponse {
   allowed: boolean;
@@ -26,9 +28,18 @@ type SecurityRequest = Pick<Request, 'headers' | 'method' | 'path'>;
 export class SecurityGuard implements CanActivate {
   private readonly logger = new Logger(SecurityGuard.name);
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly reflector?: Reflector,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    const isServiceRoute = this.reflector?.getAllAndOverride<boolean>(
+      SERVICE_ROUTE,
+      [context.getHandler(), context.getClass()],
+    );
+    if (isServiceRoute) return true;
+
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     request.authenticatedUserId = await this.validate(request);
     return true;

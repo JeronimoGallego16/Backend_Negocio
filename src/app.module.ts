@@ -48,12 +48,15 @@ import { Fan } from './fans/entities/fan.entity';
 import { FansModule } from './fans/fans.module';
 import { FanTeam } from './fan-teams/entities/fan-team.entity';
 import { FanTeamsModule } from './fan-teams/fan-teams.module';
+import { ProfilesModule } from './profiles/profiles.module';
 import { Ball } from './balls/entities/ball.entity';
 import { BallsModule } from './balls/balls.module';
 import { SpatialPosition } from './spatial-positions/entities/spatial-position.entity';
 import { SpatialPositionsModule } from './spatial-positions/spatial-positions.module';
 import { FanPaymentMethod } from './fan-payment-methods/entities/fan-payment-method.entity';
 import { FanPaymentMethodsModule } from './fan-payment-methods/fan-payment-methods.module';
+import { Purchase } from './purchases/entities/purchase.entity';
+import { Ticket } from './tickets/entities/ticket.entity';
 
 @Module({
   imports: [
@@ -94,6 +97,8 @@ import { FanPaymentMethodsModule } from './fan-payment-methods/fan-payment-metho
           FanTeam,
           Ball,
           SpatialPosition,
+          Purchase,
+          Ticket,
         ],
         synchronize: false,
       }),
@@ -120,6 +125,7 @@ import { FanPaymentMethodsModule } from './fan-payment-methods/fan-payment-metho
     BetsModule,
     FansModule,
     FanTeamsModule,
+    ProfilesModule,
     BallsModule,
     SpatialPositionsModule,
   ],

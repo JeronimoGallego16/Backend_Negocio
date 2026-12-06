@@ -17,7 +17,10 @@ export class PlayersService {
     private readonly playerMapper: PlayerMapper,
   ) {}
 
-  async create(dto: PlayerDto): Promise<PlayerResponseDto> {
+  async create(
+    dto: PlayerDto,
+    userId: string | null = null,
+  ): Promise<PlayerResponseDto> {
     if (
       !dto.name?.trim() ||
       !dto.lastName?.trim() ||
@@ -49,10 +52,36 @@ export class PlayersService {
       );
     }
 
-    const saved = await this.playerRepository.save(
-      this.playerMapper.toEntity(dto),
-    );
+    const entity = this.playerMapper.toEntity(dto);
+    entity.userId = userId;
+    const saved = await this.playerRepository.save(entity);
     return this.playerMapper.toResponseDto(saved);
+  }
+
+  async createOwn(
+    userId: number,
+    dto: PlayerDto,
+  ): Promise<PlayerResponseDto> {
+    const owner = String(userId);
+    if (await this.playerRepository.existsBy({ userId: owner })) {
+      throw ApplicationErrors.conflict('A player already exists for this user');
+    }
+    return this.create(dto, owner).catch((error: unknown) => {
+      if (ApplicationErrors.isDuplicateKeyViolation(error)) {
+        throw ApplicationErrors.conflict('Player data already exists');
+      }
+      throw error;
+    });
+  }
+
+  async findOwn(userId: number): Promise<PlayerResponseDto> {
+    const player = await this.playerRepository.findOneBy({
+      userId: String(userId),
+    });
+    if (!player) {
+      throw ApplicationErrors.notFound('Player not found for this user');
+    }
+    return this.playerMapper.toResponseDto(player);
   }
 
   async findAll(): Promise<PlayerResponseDto[]> {

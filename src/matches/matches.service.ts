@@ -13,6 +13,7 @@ import { MatchResponseDto } from './dto/match-response.dto';
 import { Match, MatchState } from './entities/match.entity';
 import { MatchMapper } from './mappers/match.mapper';
 import { Tournament } from '../tournaments/entities/tournament.entity';
+import { Scenario } from '../scenarios/entities/scenario.entity';
 
 /**
  * Business logic for managing matches.
@@ -42,6 +43,8 @@ export class MatchesService {
     private readonly tournamentRepository: Repository<Tournament>,
     @InjectRepository(Annotation)
     private readonly annotationRepository: Repository<Annotation>,
+    @InjectRepository(Scenario)
+    private readonly scenarioRepository: Repository<Scenario>,
     private readonly matchMapper: MatchMapper,
   ) {}
 
@@ -63,7 +66,13 @@ export class MatchesService {
     }
 
     const phase = await this.findPhase(dto.phaseId);
-    if (this.isFinalPhase(phase) && dto.state === MatchState.FINISHED) {
+    if (dto.scenarioId != null) {
+      await this.assertScenarioExists(dto.scenarioId);
+    }
+    if (
+      this.isFinalPhase(phase) &&
+      dto.state?.trim().toUpperCase() === 'FINISHED'
+    ) {
       throw ApplicationErrors.invalidInput(
         'Use the result endpoint to finish a final-phase match',
       );
@@ -144,6 +153,9 @@ export class MatchesService {
    */
   async update(id: number, dto: MatchDto): Promise<MatchResponseDto> {
     const match = await this.findMatch(id);
+    if (dto.scenarioId != null) {
+      await this.assertScenarioExists(dto.scenarioId);
+    }
     const merged = this.matchMapper.mergeEntity(match, dto);
     const homeTeamId =
       dto.homeTeamId !== undefined
@@ -236,6 +248,13 @@ export class MatchesService {
     return this.matchMapper.toResponseDto(
       await this.matchRepository.save(merged),
     );
+  }
+
+  private async assertScenarioExists(id: number): Promise<void> {
+    const scenario = await this.scenarioRepository.findOneBy({ scenarioId: id });
+    if (!scenario) {
+      throw ApplicationErrors.notFound(`Scenario with id ${id} not found`);
+    }
   }
 
   /**

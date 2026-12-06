@@ -33,6 +33,11 @@ export class MatchDto {
   @ValidateIf((_object, value: unknown) => value !== undefined && value !== null)
   @IsInt()
   @Min(1)
+  scenarioId?: number | null;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined && value !== null)
+  @IsInt()
+  @Min(1)
   homeTeamId?: number | null;
 
   @ValidateIf((_object, value: unknown) => value !== undefined && value !== null)

@@ -1,0 +1,17 @@
+.git
+.gitignore
+.vscode
+node_modules
+dist
+coverage
+*.tsbuildinfo
+*.log
+*.md
+!README.md
+.env
+.env.*
+test
+docs
+postman
+CONTEXTO DOCKER
+TEXTO PARA ENTENDER

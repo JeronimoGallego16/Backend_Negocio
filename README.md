@@ -66,6 +66,45 @@ most one ball per match. The security seeder grants creation to `ADMIN` and
 reading to `ADMIN` and `CONSULTOR`. Position history and realtime updates are
 available through the position routes below.
 
+## Registration profiles
+
+Registration requires choosing **FAN** or **PLAYER** as the initial profile
+(never none). The same person can later hold both: `Fan` and `Player` are
+independent tables linked to the account by `userId`, with one row of each per
+user and no cross-restriction (a player can also be a fan, even of the same
+team).
+`POST /api/auth/register` in `ms_security` takes `profileType` and, for
+`PLAYER`, a `player` object (`lastName`, `birthDate`, `gender`,
+`identification`; name and email come from the account). `ms_security` saves
+the user and then calls `POST /api/internal/profiles` here; if that call fails,
+the registration is rolled back. The same applies to the first OAuth login.
+Accounts created by an admin through `POST /api/users` get no profile.
+
+Internal route security: it is skipped by `SecurityGuard` and protected by the
+`X-Service-Token` header, which must equal `INTERNAL_SERVICE_TOKEN` here and
+`BUSINESS_SERVICE_TOKEN` in `ms_security`. If the variable is unset, the route
+answers 503. Never commit the value.
+
+`fans.user_id` and `players.user_id` (nullable, unique) are the shared account
+ID; a user has at most one fan and one player row (409 on a duplicate of the
+same kind). `GET /api/players/me`
+and `GET|PATCH /api/fans/me` read the own profile. Claiming an existing player
+is not implemented.
+
+## Ticket prerequisites
+
+Localities accept an optional `ticketPrice` as a decimal string, for example
+`"12500.00"`, in create and update requests. Prices must be greater than zero;
+the planned ticket currency is COP. The price is returned in locality
+responses. Matches accept an optional `scenarioId` on create and update and
+return it in responses. Existing localities and matches retain `null` until
+configured. Apply the pending migration before deploying these changes.
+
+The pending purchase schema groups one to three tickets for one match and
+locality, retaining the price and currency at the time of purchase. The
+reservation endpoints, checkout, payment confirmation and notifications are not
+implemented yet. The schema alone does not reserve a place or confirm a payment.
+
 ## Live positions
 
 `POST /api/spatial-positions` accepts `matchId`, `x`, `y`, and exactly one of
@@ -501,6 +540,10 @@ Se implementaron las capas de backend para **jugadores, habilidades, asignacione
    npm run start:dev
    ```
 
-### Pendiente
+### Estado actual
 
-La validación de que el jugador que anota pertenece a un equipo participante del partido; `Match` todavía no tiene fecha ni equipos local/visitante. También quedan pendientes el frontend y las notificaciones. Las pruebas, compilación y lint pasaron en esta máquina.
+La validación de pertenencia a uno de los equipos del partido ya está
+implementada para las anotaciones. Se usa la fecha UTC actual para comprobar
+la vinculación del jugador: `Match` tiene equipos local y visitante, pero
+todavía no tiene fecha propia. Existe una pantalla de anotaciones en el
+frontend. Las notificaciones por anotación siguen pendientes de integración.
