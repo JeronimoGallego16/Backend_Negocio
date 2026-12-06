@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from '@nestjs/
 import type { AuthenticatedRequest } from '../common/guards/security.guard';
 import { CreateReservationDto } from './dto/create-reservation.dto';
 import { Purchase } from './entities/purchase.entity';
-import { PurchasesService } from './purchases.service';
+import { PurchaseHistoryItem, PurchasesService } from './purchases.service';
 import { EpaycoCheckoutService } from './epayco-checkout.service';
 
 @Controller('purchases')
@@ -11,6 +11,11 @@ export class PurchasesController {
     private readonly purchases: PurchasesService,
     private readonly checkout: EpaycoCheckoutService,
   ) {}
+
+  @Get()
+  findMine(@Req() request: AuthenticatedRequest): Promise<PurchaseHistoryItem[]> {
+    return this.purchases.findMine(request.authenticatedUserId);
+  }
 
   @Post('reservations')
   reserve(

@@ -18,6 +18,7 @@ describe('Reservation endpoint', () => {
   let app: INestApplication<App>;
   const reserve = jest.fn<PurchasesService['reserve']>();
   const findOwn = jest.fn<PurchasesService['findOwn']>();
+  const findMine = jest.fn<PurchasesService['findMine']>();
   const create = jest.fn<EpaycoCheckoutService['create']>();
   const settle = jest.fn<PaymentSettlementService['settle']>();
 
@@ -25,7 +26,7 @@ describe('Reservation endpoint', () => {
     const module = await Test.createTestingModule({
       controllers: [PurchasesController, EpaycoWebhookController],
       providers: [
-        { provide: PurchasesService, useValue: { reserve, findOwn } },
+        { provide: PurchasesService, useValue: { reserve, findOwn, findMine } },
         { provide: EpaycoCheckoutService, useValue: { create } },
         { provide: PaymentSettlementService, useValue: { settle } },
         EpaycoConfirmationService,
@@ -48,6 +49,7 @@ describe('Reservation endpoint', () => {
     jest.restoreAllMocks();
     reserve.mockReset();
     findOwn.mockReset();
+    findMine.mockReset();
     create.mockReset();
   });
   afterAll(async () => app.close());
@@ -84,6 +86,15 @@ describe('Reservation endpoint', () => {
     await request(app.getHttpServer()).get('/api/purchases/invalid')
       .set('Authorization', 'Bearer valid').expect(400);
     expect(findOwn).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires authentication and scopes purchase history to the verified user', async () => {
+    await request(app.getHttpServer()).get('/api/purchases').expect(401);
+    jest.spyOn(axios, 'post').mockResolvedValue({ data: { allowed: true, userId: 17 } });
+    findMine.mockResolvedValue([]);
+    await request(app.getHttpServer()).get('/api/purchases')
+      .set('Authorization', 'Bearer valid').expect(200).expect([]);
+    expect(findMine).toHaveBeenCalledWith(17);
   });
 
   it('protects checkout and forwards the authenticated owner', async () => {

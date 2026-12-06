@@ -66,7 +66,13 @@ export class EpaycoConfirmationService {
       throw new ServiceUnavailableException('No fue posible verificar el pago');
     }
     const envelope = this.record(response);
-    if (envelope.success !== true) {
+    if (
+      (envelope.success !== true && envelope.status !== true) ||
+      envelope.success === false || envelope.status === false
+    ) {
+      this.logger.warn(
+        `La consulta de ePayco no confirmó la referencia (success=true: ${envelope.success === true}, status=true: ${envelope.status === true})`,
+      );
       throw new ServiceUnavailableException('ePayco no confirmó la transacción');
     }
     const verified = this.record(envelope.data);

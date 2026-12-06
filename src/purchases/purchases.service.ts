@@ -1,13 +1,26 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { ApplicationErrors } from '../common/errors/application-error';
 import { Fan } from '../fans/entities/fan.entity';
 import { LocalityStatus } from '../localities/entities/locality.entity';
 import { Match } from '../matches/entities/match.entity';
 import { CreateReservationDto } from './dto/create-reservation.dto';
 import { Purchase, PurchaseStatus } from './entities/purchase.entity';
+import { PaymentTransaction } from './entities/payment-transaction.entity';
+
+export interface PurchaseHistoryItem {
+  reference: string;
+  matchId: number;
+  locality: { localityId: number; name: string };
+  quantity: number;
+  totalAmount: string;
+  currency: string;
+  status: PurchaseStatus;
+  paymentAttempts: Array<{ status: string; providerResponseCode: number | null }>;
+  tickets: Array<{ code: string }>;
+}
 
 @Injectable()
 export class PurchasesService {
@@ -15,6 +28,32 @@ export class PurchasesService {
     @InjectRepository(Purchase)
     private readonly purchases: Repository<Purchase>,
   ) {}
+
+  async findMine(userId: number): Promise<PurchaseHistoryItem[]> {
+    const purchases = await this.purchases.find({
+      where: { fanUserId: String(userId) },
+      relations: { locality: true, tickets: true },
+      order: { purchaseId: 'DESC' },
+    });
+    if (purchases.length === 0) return [];
+    const attempts = await this.purchases.manager.find(PaymentTransaction, {
+      where: { purchaseId: In(purchases.map((purchase) => purchase.purchaseId)) },
+      order: { paymentTransactionId: 'ASC' },
+    });
+    return purchases.map((purchase) => ({
+      reference: purchase.reference,
+      matchId: purchase.matchId,
+      locality: { localityId: purchase.localityId, name: purchase.locality.name },
+      quantity: purchase.quantity,
+      totalAmount: purchase.totalAmount,
+      currency: purchase.currency,
+      status: purchase.status,
+      paymentAttempts: attempts.filter((attempt) => attempt.purchaseId === purchase.purchaseId)
+        .map((attempt) => ({ status: attempt.status, providerResponseCode: attempt.providerResponseCode })),
+      tickets: purchase.status === PurchaseStatus.REVIEW_REQUIRED
+        ? [] : (purchase.tickets ?? []).map((ticket) => ({ code: ticket.code })),
+    }));
+  }
 
   async findOwn(userId: number, reference: string): Promise<Purchase> {
     const purchase = await this.purchases.findOne({

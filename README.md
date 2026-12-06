@@ -119,6 +119,11 @@ pending rows remain pending in the database but no longer consume capacity.
 `expires_at` is stored in UTC and the response returns an ISO UTC timestamp.
 `GET /api/purchases/:reference` returns only the authenticated user's purchase
 and its tickets; a different user receives 404.
+`GET /api/purchases` lists the authenticated fan's purchases, their match and
+locality identifiers and locality name, quantities, payment attempts, and
+issued tickets. Tickets for purchases requiring review are withheld. The
+security service must seed the corresponding GET permission for ADMIN and
+CONSULTOR; restart it to run the seeder after updating it.
 No ticket is issued by this endpoint. Competing reservations serialize on
 the locality row to prevent overselling. Future payment confirmation must use
 the same locality lock and must not allocate an expired reservation without
@@ -137,6 +142,10 @@ the stored total and returns `{ "sessionId": "...", "test": true }`; it does
 not accept an amount from the browser. The frontend must load
 `https://checkout.epayco.co/checkout-v2.js` and open
 `ePayco.checkout.configure({ sessionId, type: "onpage", test: true }).open()`.
+The frontend opens the on-page checkout in a separate window synchronously
+from the payment button; browsers must allow popups. Closing that window does
+not confirm a payment. Use **Mis compras** or refresh the reservation to read
+the server's current status.
 The separate Angular frontend includes the reservation and checkout on its
 matches screen. An administrator can use **Configurar entradas** on a match to
 create or select a scenario, assign it to the match, and create active priced
@@ -168,7 +177,10 @@ purchase response, and its capacity remains occupied. There is no refund,
 review interface, automated reconciliation, or notification delivery yet.
 The checkout return or browser hooks must never be treated as proof of
 payment; read the backend purchase status instead. Tests use mock provider
-responses, not a real sandbox transaction. Apply both payment migrations
+responses, not a real sandbox transaction. An unsuccessful webhook must be
+retried by ePayco or explicitly replayed from the local tunnel inspector after
+the backend is restarted; verify the purchase state rather than assuming it
+was applied. Apply both payment migrations
 before using this integration.
 See the official [checkout documentation](https://docs.davipay.com/docs/checkout-implementacion)
 and [confirmation documentation](https://docs.davipay.com/docs/checkout-respuesta-y-confirmacion).

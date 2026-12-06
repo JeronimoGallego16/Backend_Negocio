@@ -37,6 +37,7 @@ describe('EpaycoConfirmationService', () => {
     jest.spyOn(axios, 'get').mockResolvedValue({
       data: { success: true, data: providerData() },
     });
+
     await expect(service.verify(notification())).resolves.toEqual({
       reference: '12345',
       transactionId: 'transaction-1',
@@ -46,6 +47,21 @@ describe('EpaycoConfirmationService', () => {
       responseCode: 2,
     });
   });
+
+  it('accepts a successful status envelope but never trusts the notification state', async () => {
+    jest.spyOn(axios, 'get').mockResolvedValue({
+      data: { status: true, data: providerData() },
+    });
+    await expect(service.verify(notification())).resolves.toMatchObject({ responseCode: 2 });
+  });
+
+  it.each([{ status: false }, { success: false, status: true }, {}])(
+    'rejects unsuccessful or ambiguous provider responses: %p',
+    async (envelope) => {
+      jest.spyOn(axios, 'get').mockResolvedValue({ data: { ...envelope, data: providerData() } });
+      await expect(service.verify(notification())).rejects.toMatchObject({ status: 503 });
+    },
+  );
 
   it('rejects invalid signatures before querying ePayco', async () => {
     const get = jest.spyOn(axios, 'get');

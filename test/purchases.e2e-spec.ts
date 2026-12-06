@@ -178,6 +178,15 @@ const isolated = process.env.DB_NAME === 'backend_negocio_test';
     expect(fetched.status).toBe('PAID');
     expect(fetched.paidAt).not.toBeNull();
     expect(fetched.tickets).toHaveLength(2);
+    const history = await service.findMine(userId);
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({
+      reference: purchase.reference, matchId, quantity: 2, status: 'PAID',
+      locality: { localityId, name: `test-${suffix}` },
+      paymentAttempts: [{ status: 'ISSUED', providerResponseCode: 1 }],
+    });
+    expect(history[0].tickets).toHaveLength(2);
+    expect(await service.findMine(userId + 1)).toEqual([]);
     const [count] = await dataSource.query('SELECT COUNT(*) AS n FROM payment_transactions WHERE purchase_id = ?', [purchase.purchaseId]);
     expect(Number(count.n)).toBe(1);
 
