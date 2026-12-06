@@ -48,6 +48,8 @@ import { BallsModule } from './balls/balls.module';
 import { SpatialPosition } from './spatial-positions/entities/spatial-position.entity';
 import { SpatialPositionsModule } from './spatial-positions/spatial-positions.module';
 import { Purchase } from './purchases/entities/purchase.entity';
+import { PaymentTransaction } from './purchases/entities/payment-transaction.entity';
+import { PurchasesModule } from './purchases/purchases.module';
 import { Ticket } from './tickets/entities/ticket.entity';
 
 @Module({
@@ -86,6 +88,7 @@ import { Ticket } from './tickets/entities/ticket.entity';
           Ball,
           SpatialPosition,
           Purchase,
+          PaymentTransaction,
           Ticket,
         ],
         synchronize: false,
@@ -112,6 +115,7 @@ import { Ticket } from './tickets/entities/ticket.entity';
     ProfilesModule,
     BallsModule,
     SpatialPositionsModule,
+    PurchasesModule,
   ],
   controllers: [AppController],
   providers: [

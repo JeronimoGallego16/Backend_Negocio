@@ -12,6 +12,7 @@ import { Reflector } from '@nestjs/core';
 import axios from 'axios';
 import { Request } from 'express';
 import { SERVICE_ROUTE } from './service-token.guard';
+import { EPAYCO_WEBHOOK_ROUTE } from './epayco-webhook.decorator';
 
 interface PermissionValidationResponse {
   allowed: boolean;
@@ -38,7 +39,11 @@ export class SecurityGuard implements CanActivate {
       SERVICE_ROUTE,
       [context.getHandler(), context.getClass()],
     );
-    if (isServiceRoute) return true;
+    const isEpaycoWebhook = this.reflector?.getAllAndOverride<boolean>(
+      EPAYCO_WEBHOOK_ROUTE,
+      [context.getHandler(), context.getClass()],
+    );
+    if (isServiceRoute || isEpaycoWebhook) return true;
 
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     request.authenticatedUserId = await this.validate(request);

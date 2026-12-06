@@ -28,6 +28,9 @@
 ## Project setup
 
 ```bash
+
+Development and debug watchers compile to `dist-dev`; `npm run build` uses
+`dist`, so a production build does not delete a running watcher's output.bash
 $ npm install
 ```
 
@@ -99,11 +102,76 @@ the planned ticket currency is COP. The price is returned in locality
 responses. Matches accept an optional `scenarioId` on create and update and
 return it in responses. Existing localities and matches retain `null` until
 configured. Apply the pending migration before deploying these changes.
+The `AddExpectedMatchCount20261205000400` migration also ensures the
+nullable `phases.expected_match_count` column exists; it preserves a compatible
+existing column and requires manual review to revert it.
 
-The pending purchase schema groups one to three tickets for one match and
-locality, retaining the price and currency at the time of purchase. The
-reservation endpoints, checkout, payment confirmation and notifications are not
-implemented yet. The schema alone does not reserve a place or confirm a payment.
+The purchase schema groups one to three tickets for one match and locality,
+retaining the price and currency at the time of purchase.
+
+`POST /api/purchases/reservations` requires an authenticated active fan and
+accepts `{ "matchId": 1, "localityId": 1, "quantity": 2 }`. It returns a
+`PENDING_PAYMENT` purchase with the server-calculated COP price, a reference,
+and `expiresAt`, ten minutes after creation. Only `PROGRAMMED` matches and
+active localities belonging to the match's scenario with a positive price are
+eligible. Paid purchases and unexpired reservations consume capacity; expired
+pending rows remain pending in the database but no longer consume capacity.
+`expires_at` is stored in UTC and the response returns an ISO UTC timestamp.
+`GET /api/purchases/:reference` returns only the authenticated user's purchase
+and its tickets; a different user receives 404.
+No ticket is issued by this endpoint. Competing reservations serialize on
+the locality row to prevent overselling. Future payment confirmation must use
+the same locality lock and must not allocate an expired reservation without
+rechecking capacity. The security service must seed the reservation permission.
+
+For sandbox testing, configure `EPAYCO_CUSTOMER_ID`, `EPAYCO_P_KEY`,
+`EPAYCO_PUBLIC_KEY`, `EPAYCO_PRIVATE_KEY`, and `EPAYCO_SANDBOX_ONLY=true`
+in the local environment. Set `EPAYCO_CONFIRMATION_URL` to the publicly
+reachable HTTPS address of `/api/payments/epayco/confirmation`. Localhost is
+not reachable by ePayco. Keep all keys private and never commit them.
+Checkout remains unavailable until this configuration is supplied.
+
+`POST /api/purchases/:reference/checkout` requires authentication and ownership
+of an unexpired pending reservation. It creates a Smart Checkout session using
+the stored total and returns `{ "sessionId": "...", "test": true }`; it does
+not accept an amount from the browser. The frontend must load
+`https://checkout.epayco.co/checkout-v2.js` and open
+`ePayco.checkout.configure({ sessionId, type: "onpage", test: true }).open()`.
+The separate Angular frontend includes the reservation and checkout on its
+matches screen. An administrator can use **Configurar entradas** on a match to
+create or select a scenario, assign it to the match, and create active priced
+localities or update an existing locality's price and status. Creating a
+scenario does not automatically assign it. Only explicit administrator actions
+create or change records. **Comprar entradas** explains when a programmed match
+has no assigned scenario; an active fan is required to reserve.
+Do not use this integration for production charges: client-side test mode is not a
+server-enforced guarantee, and the real sandbox response has not yet been
+verified.
+
+`POST /api/payments/epayco/confirmation` is public only for ePayco callbacks.
+It validates the signature, obtains the authoritative transaction from ePayco,
+checks the merchant, invoice, amount, currency and test flag, and only then
+processes it. Approved payments and tickets are recorded atomically and
+idempotently. Other provider states are recorded as `OBSERVED` without issuing
+tickets; the purchase remains pending until it expires or a payment is
+approved. `GET /api/purchases/:reference` includes `paymentAttempts`, with
+each attempt's processing status and `providerResponseCode`.
+Starting another checkout is blocked once a pending, held or initiated
+transaction has been confirmed by the webhook. A callback can be delayed:
+the customer should check the purchase before attempting another payment.
+
+A late approved payment is issued only if capacity remains; otherwise it is
+marked `REVIEW_REQUIRED`. A second approved payment for an already paid
+purchase also requires manual review. If an issued payment later changes
+state, the purchase requires review, its tickets are withheld from the
+purchase response, and its capacity remains occupied. There is no refund,
+review interface, automated reconciliation, or notification delivery yet.
+The checkout return or browser hooks must never be treated as proof of
+payment; read the backend purchase status instead. Tests use mock provider
+responses, not a real sandbox transaction. Apply both payment migrations
+before using this integration.
+See the official [checkout documentation](https://docs.davipay.com/docs/checkout-implementacion)
+and [confirmation documentation](https://docs.davipay.com/docs/checkout-respuesta-y-confirmacion).
 
 ## Live positions
 
@@ -124,7 +192,11 @@ disconnects a client when authorization fails. Configure `FRONTEND_ORIGIN` to
 the frontend origin. `ADMIN` may send positions; `ADMIN` and `CONSULTOR` may
 read them.
 
-The frontend offers **Live positions** from the matches page. To generate
+The frontend offers **Live positions** from the matches page. It loads the last
+saved ball position and receives subsequent updates via Socket.IO. An
+administrator can explicitly create the match's ball and submit coordinates
+between 0 and 100 using the manual test controls; no movement is generated
+automatically. To generate
 positions after creating a ball, configure `POSITION_TOKEN` in your local
 environment (never commit or share it), then run:
 
