@@ -12,6 +12,7 @@ import { Fan } from '../../fans/entities/fan.entity';
 import { Locality } from '../../localities/entities/locality.entity';
 import { Match } from '../../matches/entities/match.entity';
 import { Ticket } from '../../tickets/entities/ticket.entity';
+import type { PaymentTransactionStatus } from './payment-transaction.entity';
 
 export enum PurchaseStatus {
   PENDING_PAYMENT = 'PENDING_PAYMENT',
@@ -19,6 +20,7 @@ export enum PurchaseStatus {
   PAYMENT_FAILED = 'PAYMENT_FAILED',
   CANCELLED = 'CANCELLED',
   EXPIRED = 'EXPIRED',
+  REVIEW_REQUIRED = 'REVIEW_REQUIRED',
 }
 
 @Entity('purchases')
@@ -68,9 +70,14 @@ export class Purchase {
   @Column({ name: 'expires_at', type: 'datetime' })
   expiresAt!: Date;
 
+  @Column({ name: 'paid_at', type: 'datetime', nullable: true })
+  paidAt!: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'datetime' })
   createdAt!: Date;
 
   @OneToMany(() => Ticket, (ticket) => ticket.purchase)
   tickets?: Relation<Ticket[]>;
+
+  paymentAttempts?: Array<{ status: PaymentTransactionStatus; providerResponseCode: number | null }>;
 }
