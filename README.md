@@ -94,6 +94,40 @@ same kind). `GET /api/players/me`
 and `GET|PATCH /api/fans/me` read the own profile. Claiming an existing player
 is not implemented.
 
+## Private chat
+
+Chat supports one-to-one text conversations between active FAN and PLAYER
+profiles. The business service resolves recipient email through
+`POST /api/internal/users/lookup-by-email` in `ms_security`. Set
+`MS_SECURITY_CHAT_LOOKUP_TOKEN` in the business service environment to the
+dedicated shared credential for that endpoint. Do not use
+`BUSINESS_SERVICE_TOKEN`, commit the credential, or log it or recipient email.
+
+Authenticated HTTP endpoints:
+
+- `POST /api/chats` with `{"recipientEmail":"person@example.com"}` starts or
+  reuses the conversation.
+- `GET /api/chats` lists the authenticated user's conversations.
+- `GET /api/chats/:conversationId/messages?limit=50&beforeMessageId=123`
+  returns messages in chronological order; use `nextBeforeMessageId` to load
+  older pages.
+
+Socket.IO connects to the `/chat` namespace. Pass the user's access token in
+`auth.token`; the server validates it with `ms_security`. Send
+`chat.send` with `{"conversationId":1,"content":"Hello"}` and a Socket.IO
+acknowledgement callback. The acknowledgement contains the persisted `message`
+and a `recipientOnline` flag. Both participants receive `chat.message`.
+Messages are stored before broadcast, so an offline recipient can load them
+from history after reconnecting.
+
+The chat migration is `20261206190000-create-private-chat`. Apply it manually
+with `npx typeorm-ts-node-commonjs migration:run -d typeorm.config.ts` before
+deploying the chat endpoints. The security service must also grant FAN and
+PLAYER permission to the chat HTTP routes and to the `GET /api/chats` socket
+authorization check. Recipient availability currently reflects sockets
+connected to this application instance; multi-instance deployments need a
+shared Socket.IO adapter for cluster-wide presence and delivery.
+
 ## Ticket prerequisites
 
 Localities accept an optional `ticketPrice` as a decimal string, for example

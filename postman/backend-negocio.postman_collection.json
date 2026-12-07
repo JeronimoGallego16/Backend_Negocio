@@ -39,7 +39,9 @@
     { "key": "fanPaymentMethodId", "value": "", "type": "string" },
     { "key": "betMatchId", "value": "", "type": "string" },
     { "key": "betId", "value": "", "type": "string" },
-    { "key": "cancelBetId", "value": "", "type": "string" }
+    { "key": "cancelBetId", "value": "", "type": "string" },
+    { "key": "chatRecipientEmail", "value": "recipient@example.com", "type": "string" },
+    { "key": "chatConversationId", "value": "", "type": "string" }
   ],
   "item": [
     {
@@ -860,6 +862,51 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": { "mode": "raw", "raw": "{\n  \"isActive\": true\n}", "options": { "raw": { "language": "json" } } },
             "url": "{{baseUrl}}/fans/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "chats",
+      "description": "Chat privado 1:1 entre perfiles FAN y PLAYER. Requiere authToken. La mensajería en tiempo real se envía por Socket.IO en el namespace /chat.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{authToken}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "POST - Iniciar o recuperar conversación por correo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.set('chatConversationId', pm.response.json().conversationId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipientEmail\": \"{{chatRecipientEmail}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/chats"
+          }
+        },
+        {
+          "name": "GET - Listar mis conversaciones",
+          "request": { "method": "GET", "url": "{{baseUrl}}/chats" }
+        },
+        {
+          "name": "GET - Consultar historial de mensajes",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/chats/{{chatConversationId}}/messages?limit=50"
           }
         }
       ]

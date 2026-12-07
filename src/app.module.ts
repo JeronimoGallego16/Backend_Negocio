@@ -59,6 +59,9 @@ import { Purchase } from './purchases/entities/purchase.entity';
 import { PaymentTransaction } from './purchases/entities/payment-transaction.entity';
 import { PurchasesModule } from './purchases/purchases.module';
 import { Ticket } from './tickets/entities/ticket.entity';
+import { ChatConversation } from './chat/entities/chat-conversation.entity';
+import { ChatMessage } from './chat/entities/chat-message.entity';
+import { ChatModule } from './chat/chat.module';
 
 @Module({
   imports: [
@@ -102,6 +105,8 @@ import { Ticket } from './tickets/entities/ticket.entity';
           Purchase,
           PaymentTransaction,
           Ticket,
+          ChatConversation,
+          ChatMessage,
         ],
         synchronize: false,
       }),
@@ -132,6 +137,7 @@ import { Ticket } from './tickets/entities/ticket.entity';
     BallsModule,
     SpatialPositionsModule,
     PurchasesModule,
+    ChatModule,
   ],
   controllers: [AppController],
   providers: [

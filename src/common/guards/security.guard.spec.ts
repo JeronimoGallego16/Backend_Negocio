@@ -1,5 +1,6 @@
 import { jest } from '@jest/globals';
 import {
+  ExecutionContext,
   ForbiddenException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -53,5 +54,15 @@ describe('SecurityGuard authenticated identity', () => {
       guard.canActivate(new ExecutionContextHost([req])),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(req.authenticatedUserId).toBeUndefined();
+  });
+
+  it('leaves WebSocket authentication to the gateway middleware', async () => {
+    const validate = jest.spyOn(guard, 'validate');
+    const context = {
+      getType: () => 'ws',
+    } as unknown as ExecutionContext;
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(validate).not.toHaveBeenCalled();
   });
 });
