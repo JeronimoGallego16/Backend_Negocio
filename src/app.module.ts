@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+﻿import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { APP_GUARD } from '@nestjs/core';
@@ -40,13 +40,21 @@ import { TournamentScenario } from './tournament-scenarios/entities/tournament-s
 import { TournamentScenariosModule } from './tournament-scenarios/tournament-scenarios.module';
 import { Locality } from './localities/entities/locality.entity';
 import { LocalitiesModule } from './localities/localities.module';
+import { PaymentMethod } from './payment-methods/entities/payment-method.entity';
+import { PaymentMethodsModule } from './payment-methods/payment-methods.module';
+import { Bet } from './bets/entities/bet.entity';
+import { BetsModule } from './bets/bets.module';
 import { Fan } from './fans/entities/fan.entity';
 import { FansModule } from './fans/fans.module';
+import { FanTeam } from './fan-teams/entities/fan-team.entity';
+import { FanTeamsModule } from './fan-teams/fan-teams.module';
 import { ProfilesModule } from './profiles/profiles.module';
 import { Ball } from './balls/entities/ball.entity';
 import { BallsModule } from './balls/balls.module';
 import { SpatialPosition } from './spatial-positions/entities/spatial-position.entity';
 import { SpatialPositionsModule } from './spatial-positions/spatial-positions.module';
+import { FanPaymentMethod } from './fan-payment-methods/entities/fan-payment-method.entity';
+import { FanPaymentMethodsModule } from './fan-payment-methods/fan-payment-methods.module';
 import { Purchase } from './purchases/entities/purchase.entity';
 import { PaymentTransaction } from './purchases/entities/payment-transaction.entity';
 import { PurchasesModule } from './purchases/purchases.module';
@@ -84,7 +92,11 @@ import { Ticket } from './tickets/entities/ticket.entity';
           Scenario,
           TournamentScenario,
           Locality,
+          PaymentMethod,
+          FanPaymentMethod,
+          Bet,
           Fan,
+          FanTeam,
           Ball,
           SpatialPosition,
           Purchase,
@@ -111,7 +123,11 @@ import { Ticket } from './tickets/entities/ticket.entity';
     ScenariosModule,
     TournamentScenariosModule,
     LocalitiesModule,
+    PaymentMethodsModule,
+    FanPaymentMethodsModule,
+    BetsModule,
     FansModule,
+    FanTeamsModule,
     ProfilesModule,
     BallsModule,
     SpatialPositionsModule,

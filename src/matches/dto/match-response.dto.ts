@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Response data representing a match.
  */
 export class MatchResponseDto {

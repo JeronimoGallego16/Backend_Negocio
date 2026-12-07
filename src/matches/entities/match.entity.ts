@@ -1,4 +1,4 @@
-import {
+﻿import {
   Column,
   Entity,
   JoinColumn,
@@ -13,6 +13,16 @@ import { Team } from '../../teams/entities/team.entity';
 import { Scenario } from '../../scenarios/entities/scenario.entity';
 
 /**
+ * Supported lifecycle states for a match.
+ */
+export enum MatchState {
+  PROGRAMMED = 'PROGRAMMED',
+  ACTIVE = 'ACTIVE',
+  FINISHED = 'FINISHED',
+  INACTIVE = 'INACTIVE',
+}
+
+/**
  * Database entity representing a match.
  */
 @Entity('matches')
@@ -24,7 +34,7 @@ export class Match {
   duration!: string;
 
   @Column({ name: 'state', type: 'varchar', length: 50 })
-  state!: string;
+  state!: MatchState | string;
 
   @OneToMany(() => Annotation, (annotation) => annotation.match)
   annotations!: Relation<Annotation[]>;

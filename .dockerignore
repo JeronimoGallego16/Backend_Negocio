@@ -6,6 +6,8 @@ dist
 coverage
 *.tsbuildinfo
 *.log
+*.md
+!README.md
 .env
 .env.*
 test
