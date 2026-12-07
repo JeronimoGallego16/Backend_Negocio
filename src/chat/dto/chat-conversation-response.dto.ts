@@ -12,6 +12,8 @@ export class ChatConversationResponseDto {
    */
   otherUserId!: string;
 
+  otherUserName!: string;
+
   /**
    * Time when the conversation was created.
    */

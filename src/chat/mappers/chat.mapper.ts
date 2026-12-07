@@ -36,6 +36,7 @@ export class ChatMapper {
   toConversationResponse(
     conversation: ChatConversation,
     requesterUserId: string,
+    otherUserName: string,
   ): ChatConversationResponseDto {
     return Object.assign(new ChatConversationResponseDto(), {
       conversationId: conversation.conversationId,
@@ -43,6 +44,7 @@ export class ChatMapper {
         conversation.participantAUserId === requesterUserId
           ? conversation.participantBUserId
           : conversation.participantAUserId,
+      otherUserName,
       createdAt: conversation.createdAt,
     });
   }

@@ -99,7 +99,11 @@ export class ChatService {
       where: { participantAUserId, participantBUserId },
     });
     if (existing) {
-      return this.chatMapper.toConversationResponse(existing, requesterId);
+      return this.chatMapper.toConversationResponse(
+        existing,
+        requesterId,
+        recipient.name,
+      );
     }
 
     const conversation = this.chatMapper.toConversation(
@@ -108,7 +112,11 @@ export class ChatService {
     );
     try {
       const saved = await this.conversationRepository.save(conversation);
-      return this.chatMapper.toConversationResponse(saved, requesterId);
+      return this.chatMapper.toConversationResponse(
+        saved,
+        requesterId,
+        recipient.name,
+      );
     } catch (error: unknown) {
       if (!ApplicationErrors.isDuplicateKeyViolation(error)) throw error;
 
@@ -119,6 +127,7 @@ export class ChatService {
       return this.chatMapper.toConversationResponse(
         concurrentlyCreated,
         requesterId,
+        recipient.name,
       );
     }
   }
@@ -139,8 +148,22 @@ export class ChatService {
       where: [{ participantAUserId: userId }, { participantBUserId: userId }],
       order: { createdAt: 'DESC', conversationId: 'DESC' },
     });
+    const otherUserIds = conversations.map((conversation) =>
+      conversation.participantAUserId === userId
+        ? conversation.participantBUserId
+        : conversation.participantAUserId,
+    );
+    const names = await this.recipientDirectory.findNamesByUserIds(otherUserIds);
     return conversations.map((conversation) =>
-      this.chatMapper.toConversationResponse(conversation, userId),
+      this.chatMapper.toConversationResponse(
+        conversation,
+        userId,
+        names.get(
+          conversation.participantAUserId === userId
+            ? conversation.participantBUserId
+            : conversation.participantAUserId,
+        ) ?? 'Unavailable contact',
+      ),
     );
   }
 

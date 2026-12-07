@@ -27,6 +27,8 @@ describe('ChatService', () => {
   };
   const recipientDirectory = {
     findByEmail: jest.fn<ChatRecipientDirectory['findByEmail']>(),
+    findNamesByUserIds:
+      jest.fn<ChatRecipientDirectory['findNamesByUserIds']>(),
   };
 
   const service = new ChatService(
@@ -49,6 +51,30 @@ describe('ChatService', () => {
 
   beforeEach(() => jest.resetAllMocks());
 
+  it('lists conversations with the other participant display name', async () => {
+    const conversation = Object.assign(new ChatConversation(), {
+      conversationId: 8,
+      participantAUserId: '4',
+      participantBUserId: '17',
+      createdAt: new Date('2026-12-06T20:00:00.000Z'),
+    });
+    fanRepository.findOneBy.mockResolvedValueOnce(activeFan);
+    playerRepository.findOneBy.mockResolvedValueOnce(null);
+    conversationRepository.find.mockResolvedValue([conversation]);
+    recipientDirectory.findNamesByUserIds.mockResolvedValue(
+      new Map([['4', 'Player Name']]),
+    );
+
+    await expect(service.findConversations(17)).resolves.toMatchObject([
+      {
+        conversationId: 8,
+        otherUserId: '4',
+        otherUserName: 'Player Name',
+      },
+    ]);
+    expect(recipientDirectory.findNamesByUserIds).toHaveBeenCalledWith(['4']);
+  });
+
   it('creates a canonical conversation after resolving an eligible email', async () => {
     const now = new Date('2026-12-06T20:00:00.000Z');
     const savedConversation = Object.assign(new ChatConversation(), {
@@ -64,6 +90,7 @@ describe('ChatService', () => {
     recipientDirectory.findByEmail.mockResolvedValue({
       userId: 4,
       profileType: 'PLAYER',
+      name: 'Player Name',
     });
     conversationRepository.findOne.mockResolvedValue(null);
     conversationRepository.save.mockResolvedValue(savedConversation);
@@ -75,6 +102,7 @@ describe('ChatService', () => {
     ).resolves.toEqual({
       conversationId: 8,
       otherUserId: '4',
+      otherUserName: 'Player Name',
       createdAt: now,
     });
 
@@ -103,6 +131,7 @@ describe('ChatService', () => {
     recipientDirectory.findByEmail.mockResolvedValue({
       userId: 4,
       profileType: 'PLAYER',
+      name: 'Player Name',
     });
     conversationRepository.findOne.mockResolvedValue(existing);
 
@@ -118,6 +147,7 @@ describe('ChatService', () => {
     recipientDirectory.findByEmail.mockResolvedValue({
       userId: 17,
       profileType: 'FAN',
+      name: 'Fan Name',
     });
 
     await expect(

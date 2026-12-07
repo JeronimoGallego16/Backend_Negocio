@@ -18,6 +18,7 @@ export type ChatProfileType = 'FAN' | 'PLAYER';
 export interface ChatRecipient {
   userId: number;
   profileType: ChatProfileType;
+  name: string;
 }
 
 /**
@@ -43,20 +44,11 @@ export class ChatRecipientDirectory {
    * @throws ServiceUnavailableException When configuration or the directory is unavailable.
    */
   async findByEmail(email: string): Promise<ChatRecipient | null> {
-    const securityUrl = this.configService.get<string>('MS_SECURITY');
-    const serviceToken = this.configService.get<string>(
-      'MS_SECURITY_CHAT_LOOKUP_TOKEN',
-    );
-    if (!securityUrl || !serviceToken) {
-      this.logger.error('Chat recipient directory configuration is incomplete');
-      throw new ServiceUnavailableException(
-        'Chat recipient directory is not configured',
-      );
-    }
+    const { securityUrl, serviceToken } = this.getConfiguration();
 
     try {
       const response = await axios.post<unknown>(
-        `${securityUrl.replace(/\/+$/, '')}/api/internal/users/lookup-by-email`,
+        `${securityUrl}/api/internal/users/lookup-by-email`,
         { email },
         {
           headers: { 'X-Service-Token': serviceToken },
@@ -73,20 +65,100 @@ export class ChatRecipientDirectory {
         throw new BadRequestException('Recipient email is invalid');
       }
 
-      if (status === 401 || status === 403) {
-        this.logger.error(
-          'Chat recipient directory rejected service authentication',
-        );
-        throw new ServiceUnavailableException(
-          'Chat recipient directory authentication failed',
-        );
-      }
+      this.throwDirectoryRequestError(status);
+    }
+  }
 
-      this.logger.error('Chat recipient directory request failed');
+  /**
+   * Looks up display names for eligible chat participants in bounded batches.
+   *
+   * @param userIds - Security-service account IDs to resolve.
+   * @returns A map of account IDs to display names.
+   */
+  async findNamesByUserIds(userIds: string[]): Promise<Map<string, string>> {
+    if (userIds.length === 0) return new Map();
+
+    const numericUserIds = [...new Set(userIds.map(Number))];
+    if (
+      numericUserIds.some(
+        (userId) => !Number.isSafeInteger(userId) || userId <= 0,
+      )
+    ) {
       throw new ServiceUnavailableException(
-        'Chat recipient directory is unavailable',
+        'Chat recipient directory received invalid user IDs',
       );
     }
+
+    const { securityUrl, serviceToken } = this.getConfiguration();
+    const names = new Map<string, string>();
+    for (let offset = 0; offset < numericUserIds.length; offset += 100) {
+      const userIdsBatch = numericUserIds.slice(offset, offset + 100);
+      const batchNames = await this.requestNamesByIds(
+        securityUrl,
+        serviceToken,
+        userIdsBatch,
+      );
+      for (const [userId, name] of batchNames) {
+        names.set(userId, name);
+      }
+    }
+    return names;
+  }
+
+  private getConfiguration(): {
+    securityUrl: string;
+    serviceToken: string;
+  } {
+    const securityUrl = this.configService.get<string>('MS_SECURITY');
+    const serviceToken = this.configService.get<string>(
+      'MS_SECURITY_CHAT_LOOKUP_TOKEN',
+    );
+    if (!securityUrl || !serviceToken) {
+      this.logger.error('Chat recipient directory configuration is incomplete');
+      throw new ServiceUnavailableException(
+        'Chat recipient directory is not configured',
+      );
+    }
+    return {
+      securityUrl: securityUrl.replace(/\/+$/, ''),
+      serviceToken,
+    };
+  }
+
+  private async requestNamesByIds(
+    securityUrl: string,
+    serviceToken: string,
+    userIds: number[],
+  ): Promise<Map<string, string>> {
+    try {
+      const response = await axios.post<unknown>(
+        `${securityUrl}/api/internal/users/lookup-by-ids`,
+        { userIds },
+        {
+          headers: { 'X-Service-Token': serviceToken },
+          timeout: 5000,
+        },
+      );
+      return this.parseNames(response.data);
+    } catch (error: unknown) {
+      if (!axios.isAxiosError(error)) throw error;
+      this.throwDirectoryRequestError(error.response?.status);
+    }
+  }
+
+  private throwDirectoryRequestError(status?: number): never {
+    if (status === 401 || status === 403) {
+      this.logger.error(
+        'Chat recipient directory rejected service authentication',
+      );
+      throw new ServiceUnavailableException(
+        'Chat recipient directory authentication failed',
+      );
+    }
+    this.logger.error('Chat recipient directory request failed');
+    throw new ServiceUnavailableException(
+      'Chat recipient directory is unavailable',
+    );
   }
 
   /**
@@ -101,31 +173,62 @@ export class ChatRecipientDirectory {
       typeof response !== 'object' ||
       response === null ||
       !('userId' in response) ||
-      !('profileType' in response)
+      !('profileType' in response) ||
+      !('name' in response)
     ) {
-      this.logger.error(
-        'Chat recipient directory returned an invalid response',
-      );
-      throw new ServiceUnavailableException(
-        'Chat recipient directory returned an invalid response',
-      );
+      this.throwInvalidDirectoryResponse();
     }
 
-    const { userId, profileType } = response;
+    const { userId, profileType, name } = response;
     if (
       typeof userId !== 'number' ||
       !Number.isSafeInteger(userId) ||
       userId <= 0 ||
-      (profileType !== 'FAN' && profileType !== 'PLAYER')
+      (profileType !== 'FAN' && profileType !== 'PLAYER') ||
+      typeof name !== 'string' ||
+      !name.trim()
     ) {
-      this.logger.error(
-        'Chat recipient directory returned an invalid response',
-      );
-      throw new ServiceUnavailableException(
-        'Chat recipient directory returned an invalid response',
-      );
+      this.throwInvalidDirectoryResponse();
     }
 
-    return { userId, profileType };
+    return { userId, profileType, name: name.trim() };
+  }
+
+  private parseNames(response: unknown): Map<string, string> {
+    if (!Array.isArray(response)) {
+      this.throwInvalidDirectoryResponse();
+    }
+
+    const names = new Map<string, string>();
+    for (const value of response as unknown[]) {
+      if (
+        typeof value !== 'object' ||
+        value === null ||
+        !('userId' in value) ||
+        !('name' in value)
+      ) {
+        this.throwInvalidDirectoryResponse();
+      }
+
+      const { userId, name } = value;
+      if (
+        typeof userId !== 'number' ||
+        !Number.isSafeInteger(userId) ||
+        userId <= 0 ||
+        typeof name !== 'string' ||
+        !name.trim()
+      ) {
+        this.throwInvalidDirectoryResponse();
+      }
+      names.set(String(userId), name.trim());
+    }
+    return names;
+  }
+
+  private throwInvalidDirectoryResponse(): never {
+    this.logger.error('Chat recipient directory returned an invalid response');
+    throw new ServiceUnavailableException(
+      'Chat recipient directory returned an invalid response',
+    );
   }
 }

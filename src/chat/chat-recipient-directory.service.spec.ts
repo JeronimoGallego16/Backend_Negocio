@@ -22,12 +22,13 @@ describe('ChatRecipientDirectory', () => {
 
   it('uses the dedicated service token and validates the recipient response', async () => {
     const request = jest.spyOn(axios, 'post').mockResolvedValue({
-      data: { userId: 42, profileType: 'PLAYER' },
+      data: { userId: 42, profileType: 'PLAYER', name: 'Player Name' },
     } as never);
 
     await expect(directory.findByEmail('player@example.com')).resolves.toEqual({
       userId: 42,
       profileType: 'PLAYER',
+      name: 'Player Name',
     });
     expect(request).toHaveBeenCalledWith(
       'http://security.internal/api/internal/users/lookup-by-email',
@@ -36,6 +37,39 @@ describe('ChatRecipientDirectory', () => {
         headers: { 'X-Service-Token': 'test-only-service-token' },
       }),
     );
+  });
+
+  it('resolves display names for a batch of chat participants', async () => {
+    const request = jest.spyOn(axios, 'post').mockResolvedValue({
+      data: [{ userId: 42, name: 'Player Name' }],
+    } as never);
+
+    await expect(
+      directory.findNamesByUserIds(['42', '17', '42']),
+    ).resolves.toEqual(new Map([['42', 'Player Name']]));
+    expect(request).toHaveBeenCalledWith(
+      'http://security.internal/api/internal/users/lookup-by-ids',
+      { userIds: [42, 17] },
+      expect.objectContaining({
+        headers: { 'X-Service-Token': 'test-only-service-token' },
+      }),
+    );
+  });
+
+  it('splits large name lookups into API-sized batches', async () => {
+    const request = jest.spyOn(axios, 'post').mockResolvedValue({
+      data: [],
+    } as never);
+
+    await directory.findNamesByUserIds(
+      Array.from({ length: 101 }, (_, index) => String(index + 1)),
+    );
+
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[0]?.[1]).toEqual({
+      userIds: Array.from({ length: 100 }, (_, index) => index + 1),
+    });
+    expect(request.mock.calls[1]?.[1]).toEqual({ userIds: [101] });
   });
 
   it('returns unavailable for a directory 404 without exposing the email', async () => {
