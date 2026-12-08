@@ -254,6 +254,19 @@ an existing inactive ball must be corrected separately. Logs go to stdout.
 Stop the process with Ctrl+C. A rejected secret stops retries until the process
 is stopped and restarted with corrected configuration; network failures back off.
 
+For sports recognized as football, the simulator uses illustrative team zones,
+gradual movement, and an in-memory simulation of possession and passes. The
+carrier advances toward the opposing end, teammates support the attack, and
+forward passes are preferred. A nearby defender can recover possession near
+the attacking end. These are not real player roles or match events. Other sports
+keep the random movement.
+Positions remain within the configured range, have two decimal places, and move
+at most `TRACKING_STEP` per axis and cycle. When no such coordinate is possible
+(for example, saved positions outside the configured range), that match waits
+and logs a warning while other matches continue. It retries on the next send
+cycle. After an uncertain failed submission, the simulator reloads saved
+positions before retrying. Run only one simulator process per match.
+
 For manual testing without spectators, run `python scripts\send_positions.py
 --match-id 1`; the match must still be `ACTIVE`. The old interactive login,
 `POSITION_TOKEN`, `--ball-id` and `--player-id` modes are no longer supported.
