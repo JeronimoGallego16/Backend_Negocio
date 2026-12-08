@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { ApplicationErrors } from '../common/errors/application-error';
 import { Annotation } from '../annotations/entities/annotation.entity';
+import { AnnotationResponseDto } from '../annotations/dto/annotation-response.dto';
 import { Phase } from '../phases/entities/phase.entity';
 import { FinalPhase } from '../phases/entities/final.entity';
 import { Team } from '../teams/entities/team.entity';
@@ -372,6 +373,39 @@ export class MatchesService {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'unknown error';
       this.logger.warn(`Match-result notification failed for match ${match.matchId}: ${message}`);
+    }
+  }
+
+  /**
+   * Dispatches a best-effort annotation-registered notification.
+   *
+   * @param match - Match associated with the annotation.
+   * @param annotation - Saved annotation data.
+   * @returns A promise that resolves when the notification attempt completes.
+   */
+  async notifyAnnotationRegistered(
+    match: MatchResponseDto,
+    annotation: AnnotationResponseDto,
+  ): Promise<void> {
+    try {
+      const [homeTeamName, awayTeamName] = await this.resolveTeamNames(
+        match.homeTeamId,
+        match.awayTeamId,
+      );
+      await this.matchNotificationsService.notifyAnnotationRegistered({
+        matchId: match.matchId,
+        homeTeamId: match.homeTeamId,
+        awayTeamId: match.awayTeamId,
+        homeTeamName,
+        awayTeamName,
+        annotationId: annotation.annotationId,
+        annotationText: annotation.type,
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'unknown error';
+      this.logger.warn(
+        `Annotation notification failed for match ${match.matchId}: ${message}`,
+      );
     }
   }
 

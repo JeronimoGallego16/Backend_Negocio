@@ -36,6 +36,7 @@ describe('AnnotationsService', () => {
         homeTeamId: 20,
         awayTeamId: 21,
       }),
+      notifyAnnotationRegistered: jest.fn().mockResolvedValue(undefined),
     } as unknown as MatchesService;
     const playersService = {
       findOne: jest.fn().mockResolvedValue({ playerId: 4 }),
@@ -77,6 +78,14 @@ describe('AnnotationsService', () => {
       4,
       21,
       currentDate,
+    );
+    expect(matchesService.notifyAnnotationRegistered).toHaveBeenCalledWith(
+      expect.objectContaining({ matchId: 9 }),
+      expect.objectContaining({
+        annotationId: 1,
+        type: 'gol',
+        playerName: 'Luis Díaz',
+      }),
     );
   });
 
