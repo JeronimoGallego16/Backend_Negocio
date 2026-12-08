@@ -1,15 +1,15 @@
 import argparse
-import getpass
-import http.cookiejar
 import json
 import math
 import os
 import random
+import signal
 import sys
+import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import HTTPRedirectHandler, HTTPCookieProcessor, Request, build_opener
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -24,154 +24,224 @@ def positive_int(value: str) -> int:
     return number
 
 
-def positive_interval(value: str) -> float:
-    number = float(value)
-    if not math.isfinite(number) or number <= 0:
-        raise argparse.ArgumentTypeError("must be a positive finite number")
-    return number
+def finite_number(name: str, default: str) -> float:
+    value = float(os.environ.get(name, default))
+    if not math.isfinite(value):
+        raise ValueError(f"{name} debe ser un número finito")
+    return value
 
 
 def validate_url(value: str) -> str:
     parsed = urlparse(value)
     if (parsed.scheme not in ("http", "https") or not parsed.hostname
             or parsed.username or parsed.password or parsed.query or parsed.fragment):
-        raise argparse.ArgumentTypeError("URL must be HTTP(S) without credentials, query or fragment")
+        raise ValueError("La URL del backend debe ser HTTP(S), sin credenciales ni consulta")
     if parsed.scheme != "https" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"):
-        raise argparse.ArgumentTypeError("non-local URLs must use HTTPS")
+        raise ValueError("Las URL no locales requieren HTTPS")
     return value.rstrip("/")
 
 
 class Client:
-    def __init__(self, business_url: str, security_url: str):
-        self.business_url = business_url
-        self.security_url = security_url
-        self.cookies = http.cookiejar.CookieJar()
-        self.opener = build_opener(NoRedirect(), HTTPCookieProcessor(self.cookies))
-        self.token = os.environ.get("POSITION_TOKEN", "").strip()
-        self.external_token = bool(self.token)
+    def __init__(self, base_url: str, secret: str):
+        self.base_url = validate_url(base_url)
+        if not secret.strip():
+            raise ValueError("TRACKING_SERVICE_TOKEN es obligatorio")
+        self.secret = secret
+        self.opener = build_opener(NoRedirect())
 
-    def request(self, url: str, payload=None, headers=None):
+    def request(self, path: str, payload=None):
         request = Request(
-            url,
+            self.base_url + path,
             data=None if payload is None else json.dumps(payload).encode("utf-8"),
-            headers=headers or {},
+            headers={"X-Service-Token": self.secret, "Content-Type": "application/json"},
             method="GET" if payload is None else "POST",
         )
         with self.opener.open(request, timeout=10) as response:
             data = response.read()
-            return json.loads(data) if data else None
+            return (json.loads(data) if data else None), response.status
 
-    def login(self):
-        csrf = self.request(self.security_url + "/auth/csrf")["token"]
-        headers = {"Content-Type": "application/json", "X-XSRF-TOKEN": csrf}
-        email = input("Correo de administrador: ").strip()
-        password = getpass.getpass("Contraseña: ")
+
+class Simulation:
+    def __init__(self, match_id: int, snapshot: dict, minimum: float, maximum: float, step: float):
+        self.match_id = match_id
+        self.minimum = minimum
+        self.maximum = maximum
+        self.step = step
+        self.positions = {}
+        self.targets = []
+        self.reconcile(snapshot)
+        self.next_send = 0.0
+        self.next_roster = 0.0
+
+    def reconcile(self, snapshot: dict) -> None:
+        targets = [("playerId", player["playerId"]) for player in snapshot["players"]]
+        targets.append(("ballId", snapshot["ball"]["ballId"]))
+        saved = {}
+        for position in snapshot["positions"]:
+            key = ("playerId", position["playerId"]) if position["playerId"] is not None else (
+                "ballId", position["ballId"])
+            saved[key] = (float(position["x"]), float(position["y"]))
+        updated = {}
+        for target in targets:
+            if target in self.positions:
+                updated[target] = self.positions[target]
+            elif target in saved:
+                updated[target] = saved[target]
+            else:
+                updated[target] = (random.uniform(self.minimum, self.maximum),
+                                   random.uniform(self.minimum, self.maximum))
+        self.targets = targets
+        self.positions = updated
+
+    def batch(self) -> dict:
+        positions = []
+        for target in self.targets:
+            x, y = self.positions[target]
+            x = round(max(self.minimum, min(self.maximum, x + random.uniform(-self.step, self.step))), 2)
+            y = round(max(self.minimum, min(self.maximum, y + random.uniform(-self.step, self.step))), 2)
+            positions.append({"matchId": self.match_id, target[0]: target[1], "x": x, "y": y})
+        return {"positions": positions}
+
+    def accepted(self, batch: dict) -> None:
+        for position in batch["positions"]:
+            key = ("playerId", position["playerId"]) if "playerId" in position else (
+                "ballId", position["ballId"])
+            self.positions[key] = (position["x"], position["y"])
+
+
+def backoff(failures: int, interval: float) -> float:
+    return min(60.0, interval * (2 ** min(failures, 8)))
+
+
+def error_message(error: HTTPError) -> str:
+    try:
+        body = json.loads(error.read())
+    except (ValueError, UnicodeDecodeError):
+        return ""
+    message = body.get("message") if isinstance(body, dict) else None
+    return " ".join(message.split())[:300] if isinstance(message, str) else ""
+
+
+def run(client: Client, stop: threading.Event, poll_interval: float, send_interval: float,
+        minimum: float, maximum: float, step: float, manual_match: int | None = None):
+    simulations: dict[int, Simulation] = {}
+    failures: dict[int, int] = {}
+    next_attempt: dict[int, float] = {}
+    blocked: set[int] = set()
+    wanted: set[int] = {manual_match} if manual_match is not None else set()
+    next_poll = 0.0
+    poll_failures = 0
+    print("Simulador en espera.", flush=True)
+
+    while not stop.is_set():
+        now = time.monotonic()
         try:
-            challenge = self.request(
-                self.security_url + "/auth/login",
-                {"email": email, "password": password}, headers,
-            )
+            if manual_match is None and now >= next_poll:
+                try:
+                    ids, _ = client.request("/internal/tracking/matches")
+                    if not isinstance(ids, list) or any(type(item) is not int or item <= 0 for item in ids):
+                        raise ValueError("El backend devolvió una lista de partidos inválida")
+                    wanted = set(ids)
+                    blocked.intersection_update(wanted)
+                    poll_failures = 0
+                    next_poll = now + poll_interval
+                except (URLError, TimeoutError, OSError) as error:
+                    if isinstance(error, HTTPError):
+                        raise
+                    wanted.clear()
+                    poll_failures += 1
+                    delay = backoff(poll_failures, poll_interval)
+                    print(f"Error de red consultando espectadores: {error.reason if isinstance(error, URLError) else error}; reintento en {delay:g}s", flush=True)
+                    next_poll = now + delay
+
+            for match_id in list(simulations):
+                if match_id not in wanted:
+                    del simulations[match_id]
+                    failures.pop(match_id, None)
+                    next_attempt.pop(match_id, None)
+                    print(f"Partido {match_id}: simulación pausada.", flush=True)
+
+            for match_id in wanted - blocked:
+                if now < next_attempt.get(match_id, 0):
+                    continue
+                simulation = simulations.get(match_id)
+                try:
+                    if simulation is None or now >= simulation.next_roster:
+                        snapshot, status = client.request(f"/internal/tracking/matches/{match_id}/prepare", {})
+                        if simulation is None:
+                            simulation = Simulation(match_id, snapshot, minimum, maximum, step)
+                            simulations[match_id] = simulation
+                            print(f"Partido {match_id}: simulación iniciada (HTTP {status}).", flush=True)
+                        else:
+                            simulation.reconcile(snapshot)
+                        simulation.next_roster = time.monotonic() + poll_interval
+                    if now >= simulation.next_send:
+                        batch = simulation.batch()
+                        _, status = client.request("/spatial-positions/batch", batch)
+                        simulation.accepted(batch)
+                        simulation.next_send = time.monotonic() + send_interval
+                        print(f"Partido {match_id}: {len(batch['positions'])} posiciones, HTTP {status}.", flush=True)
+                    failures.pop(match_id, None)
+                    next_attempt.pop(match_id, None)
+                except HTTPError as error:
+                    if error.code in (401, 403):
+                        raise
+                    message = error_message(error).replace(client.secret, "[redacted]") if isinstance(client, Client) else error_message(error)
+                    if error.code == 400 and message == "Positions can only be recorded for an active match":
+                        simulations.pop(match_id, None)
+                        blocked.add(match_id)
+                        print(f"Partido {match_id}: ya no está activo; simulación detenida.", flush=True)
+                        if manual_match is not None:
+                            return
+                    else:
+                        if error.code == 400:
+                            simulations.pop(match_id, None)
+                        failures[match_id] = failures.get(match_id, 0) + 1
+                        delay = backoff(failures[match_id], send_interval)
+                        next_attempt[match_id] = time.monotonic() + delay
+                        detail = f": {message}" if message else ""
+                        print(f"Partido {match_id}: error HTTP {error.code}{detail}; reintento en {delay:g}s.", flush=True)
+                except (URLError, TimeoutError, OSError) as error:
+                    failures[match_id] = failures.get(match_id, 0) + 1
+                    delay = backoff(failures[match_id], send_interval)
+                    next_attempt[match_id] = time.monotonic() + delay
+                    print(f"Partido {match_id}: error de red: {error.reason if isinstance(error, URLError) else error}; reintento en {delay:g}s.", flush=True)
         except HTTPError as error:
-            if error.code != 401:
-                raise
-            challenge = json.loads(error.read())
-        if not isinstance(challenge, dict) or not challenge.get("challengeId"):
-            raise RuntimeError("Inicio de sesión rechazado: no se recibió un desafío 2FA.")
-        code = getpass.getpass("Código 2FA: ")
-        self.request(
-            self.security_url + "/auth/2fa/verify",
-            {"challengeId": challenge["challengeId"], "code": code}, headers,
-        )
-        tokens = [cookie.value for cookie in self.cookies if cookie.name == "AUTH_TOKEN" and cookie.value]
-        if len(tokens) != 1:
-            raise RuntimeError("El servicio de seguridad no entregó una sesión válida.")
-        self.token = tokens[0]
-
-    def business(self, path: str, payload=None):
-        if not self.token:
-            self.login()
-        headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
-        try:
-            return self.request(self.business_url + path, payload, headers)
-        except HTTPError as error:
-            if error.code != 401 or self.external_token:
-                raise
-            print("La sesión expiró; inicia sesión nuevamente.")
-            self.login()
-            headers["Authorization"] = f"Bearer {self.token}"
-            return self.request(self.business_url + path, payload, headers)
-
-
-def coordinates(match_id: int, target: dict) -> dict:
-    return {
-        "matchId": match_id,
-        **target,
-        "x": round(random.uniform(0, 100), 2),
-        "y": round(random.uniform(0, 100), 2),
-    }
-
-
-def run(client: Client, match_id: int, interval: float, target: dict | None):
-    if target is not None:
-        while True:
-            client.business("/spatial-positions", coordinates(match_id, target))
-            print("Posición guardada.")
-            time.sleep(interval)
-
-    while True:
-        snapshot = client.business(f"/matches/{match_id}/tracking")
-        if snapshot["state"].strip().upper() != "ACTIVE":
-            raise RuntimeError("El partido no está ACTIVE; se detuvo el seguimiento.")
-        ball = snapshot["ball"]
-        if ball is None:
-            answer = input("No hay pelota. ¿Crear una para este partido? [s/N] ").strip().lower()
-            if answer not in ("s", "si", "sí"):
-                raise RuntimeError("No se creó la pelota; se detuvo el seguimiento.")
-            try:
-                client.business(f"/matches/{match_id}/ball", {})
-            except HTTPError as error:
-                if error.code != 409:
-                    raise
-            snapshot = client.business(f"/matches/{match_id}/tracking")
-            ball = snapshot["ball"]
-        if not ball or not ball["isActive"]:
-            raise RuntimeError("No existe una pelota activa para este partido.")
-        targets = [{"playerId": player["playerId"]} for player in snapshot["players"]]
-        targets.append({"ballId": ball["ballId"]})
-        client.business("/spatial-positions/batch", {
-            "positions": [coordinates(match_id, item) for item in targets],
-        })
-        print(f"Guardadas {len(targets)} posiciones para el partido {match_id}.")
-        time.sleep(interval)
+            if error.code in (401, 403):
+                print("Secreto de seguimiento rechazado; esperando la detención del proceso.", flush=True)
+                stop.wait()
+                return
+            wanted.clear()
+            poll_failures += 1
+            delay = backoff(poll_failures, poll_interval)
+            next_poll = time.monotonic() + delay
+            print(f"Error HTTP {error.code} consultando espectadores; reintento en {delay:g}s.", flush=True)
+        stop.wait(0.1)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Enviar posiciones al backend de negocio.")
-    parser.add_argument("--url", required=True, type=validate_url,
-                        help="URL de ingesta, por ejemplo http://localhost:3000/api/spatial-positions")
-    parser.add_argument("--security-url", type=validate_url, default="http://localhost:8181/api")
-    parser.add_argument("--match-id", type=positive_int, required=True)
-    target = parser.add_mutually_exclusive_group()
-    target.add_argument("--ball-id", type=positive_int)
-    target.add_argument("--player-id", type=positive_int)
-    parser.add_argument("--interval", type=positive_interval, default=1.0)
+    parser = argparse.ArgumentParser(description="Simulador automático de posiciones.")
+    parser.add_argument("--match-id", type=positive_int, help="Modo manual para un partido activo")
     args = parser.parse_args()
-    suffix = "/spatial-positions"
-    if not args.url.endswith(suffix):
-        parser.error("--url debe terminar en /spatial-positions")
-    client = Client(args.url[:-len(suffix)], args.security_url)
-    single_target = ({"ballId": args.ball_id} if args.ball_id else
-                     {"playerId": args.player_id} if args.player_id else None)
     try:
-        run(client, args.match_id, args.interval, single_target)
-    except KeyboardInterrupt:
-        print("\nSeguimiento detenido.")
+        client = Client(os.environ.get("TRACKING_BACKEND_URL", "http://localhost:3000/api"),
+                        os.environ.get("TRACKING_SERVICE_TOKEN", ""))
+        poll = finite_number("TRACKING_POLL_INTERVAL", "2")
+        interval = finite_number("TRACKING_SEND_INTERVAL", "1")
+        minimum = finite_number("TRACKING_COORDINATE_MIN", "0")
+        maximum = finite_number("TRACKING_COORDINATE_MAX", "100")
+        step = finite_number("TRACKING_STEP", "2")
+        if poll <= 0 or interval <= 0 or step <= 0 or not 0 <= minimum < maximum <= 100:
+            raise ValueError("Intervalos y paso deben ser positivos; el rango debe estar entre 0 y 100")
+        stop = threading.Event()
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(signum, lambda _signum, _frame: stop.set())
+        run(client, stop, poll, interval, minimum, maximum, step, args.match_id)
+        print("Simulador detenido.", flush=True)
         return 0
-    except HTTPError as error:
-        print(f"Error HTTP {error.code}; el seguimiento se detuvo.", file=sys.stderr)
-    except (URLError, TimeoutError, ValueError, RuntimeError) as error:
-        print(f"No se pudo continuar el seguimiento: {error}", file=sys.stderr)
-    return 1
+    except (ValueError, KeyError, TypeError) as error:
+        print(f"Error de configuración o respuesta: {error}", flush=True)
+        return 1
 
 
 if __name__ == "__main__":

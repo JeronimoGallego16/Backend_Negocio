@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Ball } from '../balls/entities/ball.entity';
 import { ApplicationErrors } from '../common/errors/application-error';
 import { MatchesService } from '../matches/matches.service';
+import { Match } from '../matches/entities/match.entity';
 import { PlayerTeamsService } from '../player-teams/player-teams.service';
 import { CreateSpatialPositionDto } from './dto/create-spatial-position.dto';
 import { SpatialPosition } from './entities/spatial-position.entity';
@@ -20,7 +21,9 @@ export class SpatialPositionsService {
   ) {}
 
   async create(dto: CreateSpatialPositionDto): Promise<SpatialPosition> {
-    return this.positions.save(await this.validatePosition(dto));
+    return this.withActiveMatch(dto.matchId, async (positions) =>
+      positions.save(await this.validatePosition(dto)),
+    );
   }
 
   async createBatch(dtos: CreateSpatialPositionDto[]): Promise<SpatialPosition[]> {
@@ -34,8 +37,30 @@ export class SpatialPositionsService {
     if (targets.size !== dtos.length) {
       throw ApplicationErrors.invalidInput('A batch cannot contain duplicate tracked entities');
     }
-    const validated = await Promise.all(dtos.map((dto) => this.validatePosition(dto)));
-    return this.positions.save(validated);
+    return this.withActiveMatch(dtos[0].matchId, async (positions) => {
+      const validated = await Promise.all(dtos.map((dto) => this.validatePosition(dto)));
+      return positions.save(validated);
+    });
+  }
+
+  private async withActiveMatch<T>(
+    matchId: number,
+    save: (positions: Repository<SpatialPosition>) => Promise<T>,
+  ): Promise<T> {
+    if (!Number.isInteger(matchId) || matchId < 1) {
+      throw ApplicationErrors.invalidInput('Invalid position, coordinates, or tracked entity');
+    }
+    return this.positions.manager.transaction(async (manager) => {
+      const match = await manager.findOne(Match, {
+        where: { matchId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!match) throw ApplicationErrors.notFound(`Match with id ${matchId} not found`);
+      if (match.state.trim().toUpperCase() !== 'ACTIVE') {
+        throw ApplicationErrors.invalidInput('Positions can only be recorded for an active match');
+      }
+      return save(manager.getRepository(SpatialPosition));
+    });
   }
 
   private async validatePosition(dto: CreateSpatialPositionDto): Promise<Partial<SpatialPosition>> {

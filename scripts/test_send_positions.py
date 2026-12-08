@@ -1,104 +1,130 @@
+import io
 import json
-import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
-from scripts.send_positions import Client, run
+from scripts.send_positions import Client, Simulation, backoff, run
 
 
-class AuthHandler(BaseHTTPRequestHandler):
-    log_message = lambda *args: None
-    logins = 0
+SNAPSHOT = {
+    "state": "ACTIVE",
+    "players": [{"playerId": 4}],
+    "ball": {"ballId": 3, "isActive": True},
+    "positions": [
+        {"playerId": 4, "ballId": None, "x": 40, "y": 50},
+        {"playerId": None, "ballId": 3, "x": 60, "y": 70},
+    ],
+}
 
-    def respond(self, status, body=None, cookie=None):
-        self.send_response(status)
-        if cookie:
-            self.send_header("Set-Cookie", cookie)
-        self.end_headers()
-        if body is not None:
-            self.wfile.write(json.dumps(body).encode())
 
-    def do_GET(self):
-        if self.path == "/api/auth/csrf":
-            self.respond(200, {"token": "csrf"}, "XSRF-TOKEN=csrf; Path=/api")
-        elif self.path == "/api/test":
-            if self.headers.get("Authorization") == "Bearer token2":
-                self.respond(200, {"ok": True})
-            else:
-                self.respond(401)
+class ClockStop:
+    def __init__(self, limit=8):
+        self.now = 0.0
+        self.limit = limit
+        self.stopped = False
+
+    def is_set(self):
+        return self.stopped or self.now >= self.limit
+
+    def wait(self, delay=None):
+        if delay is None:
+            self.stopped = True
         else:
-            self.respond(404)
+            self.now += delay
 
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.headers.get("X-XSRF-TOKEN") != "csrf" or "XSRF-TOKEN=csrf" not in self.headers.get("Cookie", ""):
-            self.respond(403)
-        elif self.path == "/api/auth/login" and body == {"email": "admin@example.invalid", "password": "password"}:
-            AuthHandler.logins += 1
-            self.respond(401, {"challengeId": "challenge"})
-        elif self.path == "/api/auth/2fa/verify" and body == {"challengeId": "challenge", "code": "123456"}:
-            self.respond(204, cookie=f"AUTH_TOKEN=token{AuthHandler.logins}; Path=/")
-        else:
-            self.respond(400)
+
+def http_error(code, message=""):
+    return HTTPError("http://localhost", code, "error", {}, io.BytesIO(
+        json.dumps({"message": message}).encode()))
 
 
 class PositionScriptTests(unittest.TestCase):
-    def test_interactive_login_and_expired_session_renewal(self):
-        AuthHandler.logins = 0
-        server = ThreadingHTTPServer(("127.0.0.1", 0), AuthHandler)
-        thread = threading.Thread(target=server.serve_forever)
-        thread.start()
-        try:
-            base = f"http://127.0.0.1:{server.server_port}/api"
-            with patch.dict("os.environ", {"POSITION_TOKEN": ""}), \
-                    patch("builtins.input", return_value="admin@example.invalid"), \
-                    patch("getpass.getpass", side_effect=["password", "123456", "password", "123456"]):
-                client = Client(base, base)
-                self.assertEqual(client.business("/test"), {"ok": True})
-            self.assertEqual(AuthHandler.logins, 2)
-        finally:
-            server.shutdown()
-            thread.join()
-            server.server_close()
+    def test_requires_secret_and_secure_remote_url(self):
+        with self.assertRaisesRegex(ValueError, "TRACKING_SERVICE_TOKEN"):
+            Client("http://localhost:3000/api", "")
+        with self.assertRaisesRegex(ValueError, "HTTPS"):
+            Client("http://example.invalid/api", "secret")
 
-    def test_creates_ball_after_confirmation_and_sends_all_targets(self):
+    def test_saved_positions_resume_with_small_bounded_steps(self):
+        simulation = Simulation(7, SNAPSHOT, 0, 100, 2)
+        with patch("random.uniform", return_value=2):
+            batch = simulation.batch()
+        self.assertEqual(batch["positions"], [
+            {"matchId": 7, "playerId": 4, "x": 42, "y": 52},
+            {"matchId": 7, "ballId": 3, "x": 62, "y": 72},
+        ])
+        simulation.accepted(batch)
+        self.assertEqual(simulation.positions[("playerId", 4)], (42, 52))
+
+    def test_roster_refresh_adds_and_removes_players_without_resetting_positions(self):
+        simulation = Simulation(7, SNAPSHOT, 0, 100, 2)
+        updated = {
+            **SNAPSHOT,
+            "players": [{"playerId": 4}, {"playerId": 5}],
+            "positions": SNAPSHOT["positions"] + [
+                {"playerId": 5, "ballId": None, "x": 20, "y": 30},
+            ],
+        }
+        simulation.reconcile(updated)
+        self.assertEqual(simulation.positions[("playerId", 4)], (40, 50))
+        self.assertEqual(simulation.positions[("playerId", 5)], (20, 30))
+        simulation.reconcile({**updated, "players": [{"playerId": 5}]})
+        self.assertNotIn(("playerId", 4), simulation.positions)
+
+    def test_presence_pause_and_resume_reload_last_saved_positions(self):
+        stop = ClockStop(5)
+
         class FakeClient:
             def __init__(self):
-                self.sent = []
+                self.polls = 0
+                self.prepares = 0
+                self.batches = []
 
-            def business(self, path, payload=None):
-                self.sent.append((path, payload))
-                if path.endswith("/tracking"):
-                    return {
-                        "state": "ACTIVE",
-                        "players": [{"playerId": 4}, {"playerId": 5}],
-                        "ball": {"ballId": 3, "isActive": True}
-                        if any(call[0].endswith("/ball") for call in self.sent) else None,
-                    }
-                return {}
-
-        client = FakeClient()
-        with patch("builtins.input", return_value="s"), patch("time.sleep", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                run(client, 7, 1, None)
-        batch = client.sent[-1]
-        self.assertEqual(batch[0], "/spatial-positions/batch")
-        self.assertEqual(
-            {(p.get("playerId"), p.get("ballId")) for p in batch[1]["positions"]},
-            {(4, None), (5, None), (None, 3)},
-        )
-
-    def test_inactive_match_stops_before_creating_or_sending(self):
-        class FakeClient:
-            def business(self, path, payload=None):
-                self.path = path
-                return {"state": "FINISHED"}
+            def request(self, path, payload=None):
+                if path.endswith("/matches"):
+                    self.polls += 1
+                    return ([7] if self.polls in (1, 3) else []), 200
+                if path.endswith("/prepare"):
+                    self.prepares += 1
+                    return SNAPSHOT, 201
+                self.batches.append(payload)
+                return [], 201
 
         client = FakeClient()
-        with self.assertRaisesRegex(RuntimeError, "no está ACTIVE"):
-            run(client, 7, 1, None)
-        self.assertEqual(client.path, "/matches/7/tracking")
+        with patch("scripts.send_positions.time.monotonic", side_effect=lambda: stop.now), \
+                patch("random.uniform", return_value=0):
+            run(client, stop, 1, 1, 0, 100, 2)
+        self.assertEqual(client.prepares, 2)
+        self.assertEqual(len(client.batches), 2)
+        self.assertEqual(client.batches[1]["positions"][0]["x"], 40)
+
+    def test_invalid_secret_waits_without_retry(self):
+        stop = ClockStop()
+        client = unittest.mock.Mock()
+        client.request.side_effect = http_error(401)
+        with patch("scripts.send_positions.time.monotonic", side_effect=lambda: stop.now):
+            run(client, stop, 1, 1, 0, 100, 2)
+        self.assertEqual(client.request.call_count, 1)
+        self.assertTrue(stop.stopped)
+
+    def test_manual_match_stops_when_no_longer_active(self):
+        stop = ClockStop()
+        client = unittest.mock.Mock()
+        client.request.side_effect = [(SNAPSHOT, 201), http_error(
+            400, "Positions can only be recorded for an active match")]
+        with patch("scripts.send_positions.time.monotonic", side_effect=lambda: stop.now):
+            run(client, stop, 1, 1, 0, 100, 2, manual_match=7)
+        self.assertEqual(client.request.call_count, 2)
+
+    def test_network_failure_uses_increasing_backoff(self):
+        stop = ClockStop(8)
+        client = unittest.mock.Mock()
+        client.request.side_effect = URLError("unavailable")
+        with patch("scripts.send_positions.time.monotonic", side_effect=lambda: stop.now):
+            run(client, stop, 1, 1, 0, 100, 2)
+        self.assertEqual(client.request.call_count, 3)
+        self.assertEqual([backoff(n, 1) for n in (1, 2, 3, 10)], [2, 4, 8, 60])
 
 
 if __name__ == "__main__":

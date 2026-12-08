@@ -8,8 +8,11 @@ import {
 import type { Namespace, Socket } from 'socket.io';
 import { SecurityGuard } from '../common/guards/security.guard';
 import { MatchesService } from '../matches/matches.service';
+import { MatchStateEvents } from '../matches/match-state-events';
 import { SpatialPosition } from './entities/spatial-position.entity';
 import type { TrackingService } from './tracking.service';
+
+class InactiveMatchError extends Error {}
 
 @WebSocketGateway({
   namespace: '/positions',
@@ -26,15 +29,21 @@ export class PositionsGateway implements OnGatewayInit, OnGatewayConnection {
   constructor(
     private readonly security: SecurityGuard,
     private readonly matches: MatchesService,
+    private readonly stateEvents: MatchStateEvents,
   ) {}
 
   afterInit(server: Namespace): void {
+    this.stateEvents.on('changed', (matchId: number, state: string) => {
+      if (state.trim().toUpperCase() !== 'ACTIVE') this.endTracking(matchId, state);
+    });
     server.use((socket, next) => {
       void this.authorize(socket)
         .then(() => next())
-        .catch(() => {
+        .catch((error: unknown) => {
           this.logger.warn('Socket position subscription rejected');
-          next(new Error('Unauthorized position subscription'));
+          next(error instanceof InactiveMatchError
+            ? error
+            : new Error('Unauthorized position subscription'));
         });
     });
   }
@@ -55,7 +64,10 @@ export class PositionsGateway implements OnGatewayInit, OnGatewayConnection {
       throw new Error('Invalid match identifier');
 
     await this.validateCredential(socket.handshake, matchId);
-    await this.matches.findOne(matchId);
+    const match = await this.matches.findOne(matchId);
+    if (match.state.trim().toUpperCase() !== 'ACTIVE') {
+      throw new InactiveMatchError('El partido no está activo.');
+    }
     socket.data.matchId = matchId;
   }
 
@@ -84,8 +96,41 @@ export class PositionsGateway implements OnGatewayInit, OnGatewayConnection {
   }
 
   async handleConnection(socket: Socket): Promise<void> {
-    await socket.join(`match:${socket.data.matchId}`);
-    socket.emit('subscribed', { matchId: socket.data.matchId });
+    const matchId = socket.data.matchId as number;
+    await socket.join(`match:${matchId}`);
+    try {
+      const match = await this.matches.findOne(matchId);
+      if (match.state.trim().toUpperCase() !== 'ACTIVE') {
+        socket.emit('tracking.ended', { matchId, state: match.state });
+        await socket.leave(`match:${matchId}`);
+        return;
+      }
+      socket.emit('subscribed', { matchId });
+    } catch (error: unknown) {
+      this.logger.error(`Unable to verify match ${matchId} after joining`, error);
+      socket.disconnect(true);
+    }
+  }
+
+  async watchedActiveMatchIds(): Promise<number[]> {
+    const ids = [...this.server.adapter.rooms.keys()]
+      .filter((room) => /^match:[1-9]\d*$/.test(room))
+      .map((room) => Number(room.slice(6)));
+    const results = await Promise.all(ids.map(async (id) => {
+      const match = await this.matches.findOne(id);
+      if (match.state.trim().toUpperCase() !== 'ACTIVE') {
+        this.endTracking(id, match.state);
+        return null;
+      }
+      return id;
+    }));
+    return results.filter((id): id is number => id !== null);
+  }
+
+  private endTracking(matchId: number, state: string): void {
+    const room = `match:${matchId}`;
+    this.server.to(room).emit('tracking.ended', { matchId, state });
+    this.server.in(room).socketsLeave(room);
   }
 
   async emitPosition(position: SpatialPosition): Promise<void> {

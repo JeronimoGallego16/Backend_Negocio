@@ -14,11 +14,15 @@ import { App } from 'supertest/types';
 import { SecurityGuard } from '../src/common/guards/security.guard';
 import { MatchResponseDto } from '../src/matches/dto/match-response.dto';
 import { MatchesService } from '../src/matches/matches.service';
+import { MatchStateEvents } from '../src/matches/match-state-events';
 import { SpatialPosition } from '../src/spatial-positions/entities/spatial-position.entity';
 import { PositionsGateway } from '../src/spatial-positions/positions.gateway';
 import { SpatialPositionsController } from '../src/spatial-positions/spatial-positions.controller';
 import { SpatialPositionsService } from '../src/spatial-positions/spatial-positions.service';
 import { TrackingService } from '../src/spatial-positions/tracking.service';
+import { TrackingTokenGuard } from '../src/spatial-positions/tracking-token.guard';
+import { InternalTrackingController } from '../src/spatial-positions/internal-tracking.controller';
+import { BallsService } from '../src/balls/balls.service';
 
 describe('Position HTTP and Socket.IO integration', () => {
   let app: INestApplication<App>;
@@ -42,17 +46,20 @@ describe('Position HTTP and Socket.IO integration', () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [SpatialPositionsController],
+      controllers: [SpatialPositionsController, InternalTrackingController],
       providers: [
         PositionsGateway,
         SecurityGuard,
+        TrackingTokenGuard,
+        MatchStateEvents,
         {
           provide: ConfigService,
-          useValue: new ConfigService({ MS_SECURITY: 'http://security' }),
+          useValue: new ConfigService({ MS_SECURITY: 'http://security', TRACKING_SERVICE_TOKEN: 'test-tracking-token' }),
         },
         { provide: SpatialPositionsService, useValue: positions },
         { provide: TrackingService, useValue: tracking },
         { provide: MatchesService, useValue: matches },
+        { provide: BallsService, useValue: {} },
       ],
     }).compile();
     app = module.createNestApplication();
@@ -82,7 +89,7 @@ describe('Position HTTP and Socket.IO integration', () => {
       .spyOn(axios, 'post')
       .mockResolvedValue({ data: { allowed: true, userId: 17 } });
     matches.findOne.mockResolvedValue(
-      Object.assign(new MatchResponseDto(), { matchId: 7 }),
+      Object.assign(new MatchResponseDto(), { matchId: 7, state: 'ACTIVE' }),
     );
     positions.create.mockResolvedValue(position);
     const socket = io(`http://127.0.0.1:${port}/positions`, {
@@ -101,7 +108,7 @@ describe('Position HTTP and Socket.IO integration', () => {
     );
     await request(app.getHttpServer())
       .post('/api/spatial-positions')
-      .set('Authorization', 'Bearer valid')
+      .set('X-Service-Token', 'test-tracking-token')
       .send({ matchId: 7, ballId: 5, x: 10, y: 30 })
       .expect(201);
     await expect(event).resolves.toMatchObject({
@@ -131,7 +138,7 @@ describe('Position HTTP and Socket.IO integration', () => {
   it('broadcasts a batch and its roster after saving and checking tracking permission', async () => {
     const security = jest.spyOn(axios, 'post')
       .mockResolvedValue({ data: { allowed: true, userId: 17 } });
-    matches.findOne.mockResolvedValue(Object.assign(new MatchResponseDto(), { matchId: 7 }));
+    matches.findOne.mockResolvedValue(Object.assign(new MatchResponseDto(), { matchId: 7, state: 'ACTIVE' }));
     const snapshot = {
       matchId: 7, state: 'ACTIVE', sport: { sportId: 1, name: 'Fútbol' },
       teams: [{ teamId: 1, name: 'Local' }, { teamId: 2, name: 'Visitante' }],
@@ -152,7 +159,7 @@ describe('Position HTTP and Socket.IO integration', () => {
     const updated = new Promise((resolve) => socket.once('position.updated', resolve));
     await request(app.getHttpServer())
       .post('/api/spatial-positions/batch')
-      .set('Authorization', 'Bearer valid')
+      .set('X-Service-Token', 'test-tracking-token')
       .send({ positions: [{ matchId: 7, ballId: 5, x: 10, y: 30 }] })
       .expect(201);
     await expect(roster).resolves.toMatchObject({ sport: { name: 'Fútbol' } });
@@ -169,9 +176,8 @@ describe('Position HTTP and Socket.IO integration', () => {
     jest.spyOn(axios, 'post')
       .mockResolvedValueOnce({ data: { allowed: true, userId: 17 } })
       .mockResolvedValueOnce({ data: { allowed: true, userId: 17 } })
-      .mockResolvedValueOnce({ data: { allowed: true, userId: 17 } })
       .mockResolvedValueOnce({ data: { allowed: false } });
-    matches.findOne.mockResolvedValue(Object.assign(new MatchResponseDto(), { matchId: 7 }));
+    matches.findOne.mockResolvedValue(Object.assign(new MatchResponseDto(), { matchId: 7, state: 'ACTIVE' }));
     tracking.snapshot.mockResolvedValue({
       matchId: 7, state: 'ACTIVE', sport: { sportId: 1, name: 'Fútbol' },
       teams: [{ teamId: 1, name: 'Local' }, { teamId: 2, name: 'Visitante' }],
@@ -192,7 +198,7 @@ describe('Position HTTP and Socket.IO integration', () => {
     const updated = new Promise((resolve) => socket.once('position.updated', resolve));
     await request(app.getHttpServer())
       .post('/api/spatial-positions/batch')
-      .set('Authorization', 'Bearer valid')
+      .set('X-Service-Token', 'test-tracking-token')
       .send({ positions: [{ matchId: 7, ballId: 5, x: 10, y: 30 }] })
       .expect(201);
     await updated;
@@ -226,7 +232,7 @@ describe('Position HTTP and Socket.IO integration', () => {
     );
     await request(app.getHttpServer())
       .post('/api/spatial-positions')
-      .set('Authorization', 'Bearer valid')
+      .set('X-Service-Token', 'test-tracking-token')
       .send({ matchId: 7, ballId: 5, x: 10, y: 30 })
       .expect(400);
     expect(emit).not.toHaveBeenCalled();
@@ -236,10 +242,9 @@ describe('Position HTTP and Socket.IO integration', () => {
     jest
       .spyOn(axios, 'post')
       .mockResolvedValueOnce({ data: { allowed: true, userId: 17 } })
-      .mockResolvedValueOnce({ data: { allowed: true, userId: 17 } })
       .mockResolvedValueOnce({ data: { allowed: false } });
     matches.findOne.mockResolvedValue(
-      Object.assign(new MatchResponseDto(), { matchId: 7 }),
+      Object.assign(new MatchResponseDto(), { matchId: 7, state: 'ACTIVE' }),
     );
     positions.create.mockResolvedValue(position);
     const socket = io(`http://127.0.0.1:${port}/positions`, {
@@ -260,10 +265,78 @@ describe('Position HTTP and Socket.IO integration', () => {
     );
     await request(app.getHttpServer())
       .post('/api/spatial-positions')
-      .set('Authorization', 'Bearer valid')
+      .set('X-Service-Token', 'test-tracking-token')
       .send({ matchId: 7, ballId: 5, x: 10, y: 30 })
       .expect(201);
     await disconnected;
     expect(received).not.toHaveBeenCalled();
+  });
+
+  it('requires the tracking secret even for an authenticated user', async () => {
+    await request(app.getHttpServer()).get('/api/internal/tracking/matches').expect(401);
+    await request(app.getHttpServer()).get('/api/internal/tracking/matches')
+      .set('X-Service-Token', 'wrong').expect(401);
+    await request(app.getHttpServer()).post('/api/spatial-positions/batch')
+      .set('Authorization', 'Bearer valid')
+      .send({ positions: [{ matchId: 7, ballId: 5, x: 10, y: 30 }] })
+      .expect(401);
+  });
+
+  it('counts tabs, removes disconnected sockets and broadcasts match end', async () => {
+    jest.spyOn(axios, 'post').mockResolvedValue({ data: { allowed: true, userId: 17 } });
+    matches.findOne.mockResolvedValue(Object.assign(new MatchResponseDto(), { matchId: 7, state: 'ACTIVE' }));
+    for (let i = 0; i < 2; i++) {
+      const socket = io(`http://127.0.0.1:${port}/positions`, {
+        transports: ['websocket'], reconnection: false,
+        query: { matchId: '7' }, auth: { token: 'valid' },
+      });
+      sockets.push(socket);
+      await new Promise<void>((resolve, reject) => {
+        socket.once('subscribed', () => resolve());
+        socket.once('connect_error', reject);
+      });
+    }
+    const watched = () => request(app.getHttpServer()).get('/api/internal/tracking/matches')
+      .set('X-Service-Token', 'test-tracking-token').expect(200);
+    expect((await watched()).body).toEqual([7]);
+    sockets[0].disconnect();
+    expect((await watched()).body).toEqual([7]);
+    const ended = new Promise((resolve) => sockets[1].once('tracking.ended', resolve));
+    app.get(MatchStateEvents).changed(7, 'FINISHED');
+    await expect(ended).resolves.toEqual({ matchId: 7, state: 'FINISHED' });
+    expect((await watched()).body).toEqual([]);
+  });
+
+  it('rejects a subscription when the match is not active', async () => {
+    jest.spyOn(axios, 'post').mockResolvedValue({ data: { allowed: true, userId: 17 } });
+    matches.findOne.mockResolvedValue(Object.assign(new MatchResponseDto(), { matchId: 7, state: 'FINISHED' }));
+    const socket = io(`http://127.0.0.1:${port}/positions`, {
+      transports: ['websocket'], reconnection: false,
+      query: { matchId: '7' }, auth: { token: 'valid' },
+    });
+    sockets.push(socket);
+    const error = await new Promise<Error>((resolve) => socket.once('connect_error', resolve));
+    expect(error.message).toContain('no está activo');
+  });
+
+  it('stops listing a match after its last tab disconnects', async () => {
+    jest.spyOn(axios, 'post').mockResolvedValue({ data: { allowed: true, userId: 17 } });
+    matches.findOne.mockResolvedValue(Object.assign(new MatchResponseDto(), { matchId: 7, state: 'ACTIVE' }));
+    const socket = io(`http://127.0.0.1:${port}/positions`, {
+      transports: ['websocket'], reconnection: false,
+      query: { matchId: '7' }, auth: { token: 'valid' },
+    });
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once('subscribed', () => resolve());
+      socket.once('connect_error', reject);
+    });
+    socket.disconnect();
+    const gateway = app.get(PositionsGateway);
+    const deadline = Date.now() + 2000;
+    while ((await gateway.watchedActiveMatchIds()).length && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(await gateway.watchedActiveMatchIds()).toEqual([]);
   });
 });

@@ -14,6 +14,7 @@ import { Match } from './entities/match.entity';
 import { MatchMapper } from './mappers/match.mapper';
 import { Tournament } from '../tournaments/entities/tournament.entity';
 import { Scenario } from '../scenarios/entities/scenario.entity';
+import { MatchStateEvents } from './match-state-events';
 
 /**
  * Business logic for managing matches.
@@ -46,6 +47,7 @@ export class MatchesService {
     @InjectRepository(Scenario)
     private readonly scenarioRepository: Repository<Scenario>,
     private readonly matchMapper: MatchMapper,
+    private readonly stateEvents: MatchStateEvents = new MatchStateEvents(),
   ) {}
 
   /**
@@ -153,6 +155,7 @@ export class MatchesService {
    */
   async update(id: number, dto: MatchDto): Promise<MatchResponseDto> {
     const match = await this.findMatch(id);
+    const previousState = match.state;
     if (dto.scenarioId != null) {
       await this.assertScenarioExists(dto.scenarioId);
     }
@@ -245,9 +248,11 @@ export class MatchesService {
       awayTeamId,
     );
 
-    return this.matchMapper.toResponseDto(
-      await this.matchRepository.save(merged),
-    );
+    const saved = await this.matchRepository.save(merged);
+    if (previousState.trim().toUpperCase() !== saved.state.trim().toUpperCase()) {
+      this.stateEvents.changed(saved.matchId, saved.state);
+    }
+    return this.matchMapper.toResponseDto(saved);
   }
 
   private async assertScenarioExists(id: number): Promise<void> {
@@ -295,14 +300,17 @@ export class MatchesService {
       );
     }
 
+    const previousState = match.state;
     match.homeScore = dto.homeScore;
     match.awayScore = dto.awayScore;
     match.state = 'FINISHED';
     match.resultRegistered = true;
 
-    return this.matchMapper.toResponseDto(
-      await this.matchRepository.save(match),
-    );
+    const saved = await this.matchRepository.save(match);
+    if (previousState.trim().toUpperCase() !== saved.state.trim().toUpperCase()) {
+      this.stateEvents.changed(saved.matchId, saved.state);
+    }
+    return this.matchMapper.toResponseDto(saved);
   }
 
   /**

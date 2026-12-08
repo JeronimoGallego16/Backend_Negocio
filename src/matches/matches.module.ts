@@ -10,6 +10,7 @@ import { Tournament } from '../tournaments/entities/tournament.entity';
 import { TeamSport } from '../team-sports/entities/team-sport.entity';
 import { Annotation } from '../annotations/entities/annotation.entity';
 import { Scenario } from '../scenarios/entities/scenario.entity';
+import { MatchStateEvents } from './match-state-events';
 
 /**
  * NestJS module for the matches domain.
@@ -27,7 +28,7 @@ import { Scenario } from '../scenarios/entities/scenario.entity';
     ]),
   ],
   controllers: [MatchesController],
-  providers: [MatchesService, MatchMapper],
-  exports: [MatchesService],
+  providers: [MatchesService, MatchMapper, MatchStateEvents],
+  exports: [MatchesService, MatchStateEvents],
 })
 export class MatchesModule {}
