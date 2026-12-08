@@ -40,7 +40,9 @@ export class PositionsGateway implements OnGatewayInit, OnGatewayConnection {
       void this.authorize(socket)
         .then(() => next())
         .catch((error: unknown) => {
-          this.logger.warn('Socket position subscription rejected');
+          this.logger.warn(
+            `Socket position subscription rejected: ${error instanceof Error ? error.message : 'unknown'} (matchId=${JSON.stringify(socket.handshake.query.matchId)}, origin=${socket.handshake.headers.origin ?? 'none'}, transport=${socket.conn.transport.name})`,
+          );
           next(error instanceof InactiveMatchError
             ? error
             : new Error('Unauthorized position subscription'));
