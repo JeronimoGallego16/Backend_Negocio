@@ -8,6 +8,7 @@ import { CreateFanTeamDto } from './dto/create-fan-team.dto';
 import { FanTeamResponseDto } from './dto/fan-team-response.dto';
 import { FanTeam } from './entities/fan-team.entity';
 import { FanTeamMapper } from './mappers/fan-team.mapper';
+import { FanTeamsRepository } from './repositories/fan-teams.repository';
 
 /**
  * Business logic for managing associations between fans and teams of interest.
@@ -17,9 +18,10 @@ export class FanTeamsService {
   /**
    * Creates the fan-teams service.
    *
-   * @param fanTeamRepository - Repository used for fan-team association persistence.
-   * @param fanRepository - Repository used to validate fans.
-   * @param teamRepository - Repository used to validate teams.
+   * @param fanTeamRepository - TypeORM repository for fan-team associations.
+   * @param fanRepository - TypeORM repository used to validate fans.
+   * @param teamRepository - TypeORM repository used to validate teams.
+   * @param fanTeamsRepository - Repository for custom fan-team queries.
    * @param fanTeamMapper - Mapper for fan-team entities and DTOs.
    */
   constructor(
@@ -29,6 +31,7 @@ export class FanTeamsService {
     private readonly fanRepository: Repository<Fan>,
     @InjectRepository(Team)
     private readonly teamRepository: Repository<Team>,
+    private readonly fanTeamsRepository: FanTeamsRepository,
     private readonly fanTeamMapper: FanTeamMapper,
   ) {}
 
@@ -90,6 +93,25 @@ export class FanTeamsService {
       order: { fanTeamId: 'ASC' },
     });
     return this.fanTeamMapper.toResponseDtoList(associations);
+  }
+
+  /**
+   * Finds distinct fan user identifiers associated with the given teams.
+   *
+   * @param teamIds - Team identifiers.
+   * @returns Distinct fan user identifiers following any of the teams.
+   */
+  async findFanUserIdsByTeams(teamIds: number[]): Promise<number[]> {
+    const uniqueTeamIds = [...new Set(teamIds.filter((id) => Number.isInteger(id) && id > 0))];
+    if (uniqueTeamIds.length === 0) {
+      return [];
+    }
+
+    const rows = await this.fanTeamsRepository.findFanUserIdsByTeams(uniqueTeamIds);
+
+    return rows
+      .map((row) => Number(row.userId))
+      .filter((userId) => Number.isSafeInteger(userId) && userId > 0);
   }
 
   /**

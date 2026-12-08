@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { MatchesModule } from '../matches/matches.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { PlayerTeamsModule } from '../player-teams/player-teams.module';
 import { PlayersModule } from '../players/players.module';
 import { Annotation } from './entities/annotation.entity';
@@ -13,6 +14,7 @@ import { AnnotationsRepository } from './repositories/annotations.repository';
   imports: [
     TypeOrmModule.forFeature([Annotation]),
     MatchesModule,
+    NotificationsModule,
     PlayersModule,
     PlayerTeamsModule,
   ],

@@ -6,6 +6,7 @@ import { FanTeam } from './entities/fan-team.entity';
 import { FanTeamsController } from './fan-teams.controller';
 import { FanTeamsService } from './fan-teams.service';
 import { FanTeamMapper } from './mappers/fan-team.mapper';
+import { FanTeamsRepository } from './repositories/fan-teams.repository';
 
 /**
  * NestJS module for fan-team associations.
@@ -13,7 +14,7 @@ import { FanTeamMapper } from './mappers/fan-team.mapper';
 @Module({
   imports: [TypeOrmModule.forFeature([FanTeam, Fan, Team])],
   controllers: [FanTeamsController],
-  providers: [FanTeamsService, FanTeamMapper],
+  providers: [FanTeamsService, FanTeamMapper, FanTeamsRepository],
   exports: [FanTeamsService, FanTeamMapper],
 })
 export class FanTeamsModule {}

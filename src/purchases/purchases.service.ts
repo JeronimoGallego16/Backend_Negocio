@@ -9,6 +9,7 @@ import { Match } from '../matches/entities/match.entity';
 import { CreateReservationDto } from './dto/create-reservation.dto';
 import { Purchase, PurchaseStatus } from './entities/purchase.entity';
 import { PaymentTransaction } from './entities/payment-transaction.entity';
+import { PurchasesRepository } from './repositories/purchases.repository';
 
 export interface PurchaseHistoryItem {
   reference: string;
@@ -27,6 +28,7 @@ export class PurchasesService {
   constructor(
     @InjectRepository(Purchase)
     private readonly purchases: Repository<Purchase>,
+    private readonly purchasesRepository: PurchasesRepository,
   ) {}
 
   async findMine(userId: number): Promise<PurchaseHistoryItem[]> {
@@ -61,19 +63,58 @@ export class PurchasesService {
       relations: { tickets: true },
     });
     if (!purchase) throw ApplicationErrors.notFound('Purchase not found');
-    const [{ expiresUtc, paidUtc }]: Array<{ expiresUtc: string; paidUtc: string | null }> = await this.purchases.manager.query(
-      "SELECT DATE_FORMAT(expires_at, '%Y-%m-%dT%H:%i:%s.000Z') AS expiresUtc, DATE_FORMAT(paid_at, '%Y-%m-%dT%H:%i:%s.000Z') AS paidUtc FROM purchases WHERE purchase_id = ?",
-      [purchase.purchaseId],
+    const [{ expiresUtc, paidUtc }] = await this.purchasesRepository.findDateFields(
+      purchase.purchaseId,
     );
     purchase.expiresAt = new Date(expiresUtc);
     purchase.paidAt = paidUtc === null ? null : new Date(paidUtc);
     if (purchase.status === PurchaseStatus.REVIEW_REQUIRED) purchase.tickets = [];
-    purchase.paymentAttempts = await this.purchases.manager.query(
-      `SELECT status, provider_response_code AS providerResponseCode
-       FROM payment_transactions WHERE purchase_id = ? ORDER BY payment_transaction_id`,
-      [purchase.purchaseId],
+    purchase.paymentAttempts = await this.purchasesRepository.findPaymentAttemptDetails(
+      purchase.purchaseId,
     );
     return purchase;
+  }
+
+  /**
+   * Finds distinct fan user identifiers with a paid purchase for a match.
+   *
+   * @param matchId - Match identifier.
+   * @returns Distinct fan user identifiers with paid purchases.
+   */
+  async findDistinctPaidFanUserIdsByMatch(matchId: number): Promise<number[]> {
+    const rows = await this.purchasesRepository.findPaidFanUserIdsByMatch(matchId);
+    return rows
+      .map((row) => Number(row.userId))
+      .filter((userId) => Number.isSafeInteger(userId) && userId > 0);
+  }
+
+  /**
+   * Finds distinct fan user identifiers with paid purchases for previous finished matches of the given teams.
+   *
+   * @param teamIds - Team identifiers to search.
+   * @param excludeMatchId - Match identifier to exclude from the search.
+   * @param sinceDate - Minimum paid-at date for purchases.
+   * @returns Distinct fan user identifiers with matching historical paid purchases.
+   */
+  async findDistinctPaidFanUserIdsByPreviousFinishedTeamMatches(
+    teamIds: number[],
+    excludeMatchId: number,
+    sinceDate: Date,
+  ): Promise<number[]> {
+    const uniqueTeamIds = [...new Set(teamIds.filter((id) => Number.isInteger(id) && id > 0))];
+    if (uniqueTeamIds.length === 0) {
+      return [];
+    }
+
+    const rows = await this.purchasesRepository.findPaidFanUserIdsByPreviousFinishedTeamMatches(
+      uniqueTeamIds,
+      excludeMatchId,
+      sinceDate,
+    );
+
+    return rows
+      .map((row) => Number(row.userId))
+      .filter((userId) => Number.isSafeInteger(userId) && userId > 0);
   }
 
   async reserve(userId: number, dto: CreateReservationDto): Promise<Purchase> {
@@ -103,14 +144,9 @@ export class PurchasesService {
         throw ApplicationErrors.conflict('Match is not available for reservations');
       }
 
-      const localities: Array<{
-        scenario_id: number;
-        capacity: number;
-        status: string;
-        ticket_price: string | null;
-      }> = await manager.query(
-        'SELECT scenario_id, capacity, status, ticket_price FROM localities WHERE locality_id = ? FOR UPDATE',
-        [dto.localityId],
+      const localities = await this.purchasesRepository.findLocalityForReservation(
+        manager,
+        dto.localityId,
       );
       const locality = localities[0];
       if (!locality) throw ApplicationErrors.notFound('Locality not found');
@@ -124,14 +160,10 @@ export class PurchasesService {
         throw ApplicationErrors.conflict('Locality is not available for this match');
       }
 
-      const [{ reserved }]: Array<{ reserved: string }> = await manager.query(
-        `SELECT COALESCE(SUM(quantity), 0) AS reserved
-         FROM purchases
-         WHERE match_id = ? AND locality_id = ?
-           AND (status = ? OR (status = ? AND paid_at IS NOT NULL)
-             OR (status = ? AND expires_at > UTC_TIMESTAMP()))`,
-        [dto.matchId, dto.localityId, PurchaseStatus.PAID,
-          PurchaseStatus.REVIEW_REQUIRED, PurchaseStatus.PENDING_PAYMENT],
+      const [{ reserved }] = await this.purchasesRepository.findReservedQuantity(
+        manager,
+        dto.matchId,
+        dto.localityId,
       );
       if (Number(reserved) + dto.quantity > locality.capacity) {
         throw ApplicationErrors.conflict('Not enough capacity available');
@@ -141,18 +173,19 @@ export class PurchasesService {
       const cents = (BigInt(whole) * 100n + BigInt(fraction)) * BigInt(dto.quantity);
       const total = `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`;
       const reference = randomUUID();
-      await manager.query(
-        `INSERT INTO purchases
-         (reference, fan_user_id, match_id, locality_id, quantity, unit_price,
-          total_amount, currency, status, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'COP', ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 10 MINUTE))`,
-        [reference, String(userId), dto.matchId, dto.localityId, dto.quantity,
-          locality.ticket_price, total, PurchaseStatus.PENDING_PAYMENT],
-      );
+      await this.purchasesRepository.insertReservation(manager, {
+        reference,
+        userId,
+        matchId: dto.matchId,
+        localityId: dto.localityId,
+        quantity: dto.quantity,
+        unitPrice: locality.ticket_price,
+        total,
+      });
       const purchase = await manager.findOneByOrFail(Purchase, { reference });
-      const [{ expiresUtc }]: Array<{ expiresUtc: string }> = await manager.query(
-        "SELECT DATE_FORMAT(expires_at, '%Y-%m-%dT%H:%i:%s.000Z') AS expiresUtc FROM purchases WHERE reference = ?",
-        [reference],
+      const [{ expiresUtc }] = await this.purchasesRepository.findReservationExpiration(
+        manager,
+        reference,
       );
       purchase.expiresAt = new Date(expiresUtc);
       return purchase;

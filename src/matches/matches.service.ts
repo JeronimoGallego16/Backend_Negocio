@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { ApplicationErrors } from '../common/errors/application-error';
@@ -14,12 +14,15 @@ import { Match, MatchState } from './entities/match.entity';
 import { MatchMapper } from './mappers/match.mapper';
 import { Tournament } from '../tournaments/entities/tournament.entity';
 import { Scenario } from '../scenarios/entities/scenario.entity';
+import { MatchNotificationsService } from '../notifications/match-notifications.service';
 
 /**
  * Business logic for managing matches.
  */
 @Injectable()
 export class MatchesService {
+  private readonly logger = new Logger(MatchesService.name);
+
   /**
    * Creates the matches service.
    *
@@ -29,6 +32,7 @@ export class MatchesService {
    * @param teamSportRepository - Repository for team-sport assignments.
    * @param tournamentRepository - Tournament repository.
    * @param matchMapper - Match mapper.
+   * @param matchNotificationsService - Service used to dispatch match notifications.
    */
   constructor(
     @InjectRepository(Match)
@@ -46,6 +50,7 @@ export class MatchesService {
     @InjectRepository(Scenario)
     private readonly scenarioRepository: Repository<Scenario>,
     private readonly matchMapper: MatchMapper,
+    private readonly matchNotificationsService: MatchNotificationsService,
   ) {}
 
   /**
@@ -116,9 +121,10 @@ export class MatchesService {
       awayTeam?.teamId ?? null,
     );
 
-    return this.matchMapper.toResponseDto(
-      await this.matchRepository.save(match),
-    );
+    const saved = await this.matchRepository.save(match);
+    const response = this.matchMapper.toResponseDto(saved);
+    await this.notifyMatchCreated(response);
+    return response;
   }
 
   /**
@@ -245,9 +251,10 @@ export class MatchesService {
       awayTeamId,
     );
 
-    return this.matchMapper.toResponseDto(
-      await this.matchRepository.save(merged),
-    );
+    const saved = await this.matchRepository.save(match);
+    const response = this.matchMapper.toResponseDto(saved);
+    await this.notifyMatchCreated(response);
+    return response;
   }
 
   private async assertScenarioExists(id: number): Promise<void> {
@@ -300,9 +307,84 @@ export class MatchesService {
     match.state = MatchState.FINISHED;
     match.resultRegistered = true;
 
-    return this.matchMapper.toResponseDto(
-      await this.matchRepository.save(match),
-    );
+    const saved = await this.matchRepository.save(match);
+    const response = this.matchMapper.toResponseDto(saved);
+    await this.notifyMatchResultRegistered(response);
+    return response;
+  }
+
+  /**
+   * Dispatches a best-effort match-created notification.
+   *
+   * @param match - Created match response.
+   * @returns A promise that resolves when the notification attempt completes.
+   */
+  private async notifyMatchCreated(match: MatchResponseDto): Promise<void> {
+    try {
+      const [homeTeamName, awayTeamName] = await this.resolveTeamNames(
+        match.homeTeamId,
+        match.awayTeamId,
+      );
+      await this.matchNotificationsService.notifyMatchCreated({
+        matchId: match.matchId,
+        homeTeamId: match.homeTeamId,
+        awayTeamId: match.awayTeamId,
+        homeTeamName,
+        awayTeamName,
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'unknown error';
+      this.logger.warn(`Match-created notification failed for match ${match.matchId}: ${message}`);
+    }
+  }
+
+  /**
+   * Dispatches a best-effort match-result notification.
+   *
+   * @param match - Finished match response.
+   * @returns A promise that resolves when the notification attempt completes.
+   */
+  private async notifyMatchResultRegistered(match: MatchResponseDto): Promise<void> {
+    try {
+      const [homeTeamName, awayTeamName] = await this.resolveTeamNames(
+        match.homeTeamId,
+        match.awayTeamId,
+      );
+      await this.matchNotificationsService.notifyMatchResultRegistered({
+        matchId: match.matchId,
+        homeTeamId: match.homeTeamId,
+        awayTeamId: match.awayTeamId,
+        homeTeamName,
+        awayTeamName,
+        homeScore: match.homeScore,
+        awayScore: match.awayScore,
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'unknown error';
+      this.logger.warn(`Match-result notification failed for match ${match.matchId}: ${message}`);
+    }
+  }
+
+  /**
+   * Resolves display names for the teams involved in a match notification.
+   *
+   * @param homeTeamId - Home team identifier.
+   * @param awayTeamId - Away team identifier.
+   * @returns The home and away team names in display order.
+   */
+  private async resolveTeamNames(
+    homeTeamId: number | null,
+    awayTeamId: number | null,
+  ): Promise<[string | null, string | null]> {
+    const [homeTeam, awayTeam] = await Promise.all([
+      homeTeamId == null
+        ? null
+        : this.teamRepository.findOne({ where: { teamId: homeTeamId } }),
+      awayTeamId == null
+        ? null
+        : this.teamRepository.findOne({ where: { teamId: awayTeamId } }),
+    ]);
+    return [homeTeam?.name ?? null, awayTeam?.name ?? null];
   }
 
   /**

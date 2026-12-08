@@ -6,6 +6,7 @@ import { Team } from '../teams/entities/team.entity';
 import { FanTeam } from './entities/fan-team.entity';
 import { FanTeamsService } from './fan-teams.service';
 import { FanTeamMapper } from './mappers/fan-team.mapper';
+import { FanTeamsRepository } from './repositories/fan-teams.repository';
 
 describe('FanTeamsService', () => {
   const fanTeamRepository = {
@@ -20,11 +21,15 @@ describe('FanTeamsService', () => {
   const teamRepository = {
     findOne: jest.fn<Repository<Team>['findOne']>(),
   };
+  const fanTeamsRepository = {
+    findFanUserIdsByTeams: jest.fn(),
+  };
 
   const service = new FanTeamsService(
     fanTeamRepository as unknown as Repository<FanTeam>,
     fanRepository as unknown as Repository<Fan>,
     teamRepository as unknown as Repository<Team>,
+    fanTeamsRepository as unknown as FanTeamsRepository,
     new FanTeamMapper(),
   );
 
@@ -39,8 +44,16 @@ describe('FanTeamsService', () => {
   beforeEach(() => jest.resetAllMocks());
 
   it('creates an association for an active fan and an existing team', async () => {
-    const saved = Object.assign(new FanTeam(), { fanTeamId: 10, fan: activeFan, team });
-    const reloaded = Object.assign(new FanTeam(), { fanTeamId: 10, fan: activeFan, team });
+    const saved = Object.assign(new FanTeam(), {
+      fanTeamId: 10,
+      fan: activeFan,
+      team,
+    });
+    const reloaded = Object.assign(new FanTeam(), {
+      fanTeamId: 10,
+      fan: activeFan,
+      team,
+    });
     fanRepository.findOne.mockResolvedValue(activeFan);
     teamRepository.findOne.mockResolvedValue(team);
     fanTeamRepository.findOne
@@ -59,7 +72,9 @@ describe('FanTeamsService', () => {
   it('rejects duplicate associations', async () => {
     fanRepository.findOne.mockResolvedValue(activeFan);
     teamRepository.findOne.mockResolvedValue(team);
-    fanTeamRepository.findOne.mockResolvedValue(Object.assign(new FanTeam(), { fanTeamId: 1 }));
+    fanTeamRepository.findOne.mockResolvedValue(
+      Object.assign(new FanTeam(), { fanTeamId: 1 }),
+    );
 
     await expect(service.create(17, { teamId: 3 })).rejects.toMatchObject({
       code: ApplicationErrorCode.CONFLICT,

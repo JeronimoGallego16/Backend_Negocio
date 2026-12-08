@@ -7,10 +7,18 @@ import { PurchasesController } from './purchases.controller';
 import { PurchasesService } from './purchases.service';
 import { EpaycoCheckoutService } from './epayco-checkout.service';
 import { EpaycoWebhookController } from './epayco-webhook.controller';
+import { PurchasesRepository } from './repositories/purchases.repository';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Purchase])],
   controllers: [PurchasesController, EpaycoWebhookController],
-  providers: [PurchasesService, EpaycoCheckoutService, EpaycoConfirmationService, PaymentSettlementService],
+  providers: [
+    PurchasesService,
+    PurchasesRepository,
+    EpaycoCheckoutService,
+    EpaycoConfirmationService,
+    PaymentSettlementService,
+  ],
+  exports: [PurchasesService],
 })
 export class PurchasesModule {}
