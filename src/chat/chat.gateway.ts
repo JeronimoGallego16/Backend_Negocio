@@ -85,7 +85,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
             error instanceof UnauthorizedException ||
             error instanceof ForbiddenException
           ) {
-            this.logger.warn('Unauthorized chat socket connection rejected');
+            this.logger.warn(`Unauthorized chat socket connection rejected: ${error.message}`);
             next(new Error('Unauthorized chat connection'));
             return;
           }
