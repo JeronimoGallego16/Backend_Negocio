@@ -13,15 +13,19 @@ import { Team } from '../teams/entities/team.entity';
 import { Tournament } from '../tournaments/entities/tournament.entity';
 import { TrackingController } from './tracking.controller';
 import { TrackingService } from './tracking.service';
+import { BallsModule } from '../balls/balls.module';
+import { InternalTrackingController } from './internal-tracking.controller';
+import { TrackingTokenGuard } from './tracking-token.guard';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([SpatialPosition, Ball, Phase, Team, Tournament]),
     MatchesModule,
+    BallsModule,
     PlayerTeamsModule,
   ],
-  controllers: [SpatialPositionsController, TrackingController],
-  providers: [SpatialPositionsService, PositionsGateway, SecurityGuard, TrackingService],
+  controllers: [SpatialPositionsController, TrackingController, InternalTrackingController],
+  providers: [SpatialPositionsService, PositionsGateway, SecurityGuard, TrackingService, TrackingTokenGuard],
   exports: [SpatialPositionsService],
 })
 export class SpatialPositionsModule {}

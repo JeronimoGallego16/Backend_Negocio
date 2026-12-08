@@ -6,7 +6,10 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { ServiceRoute } from '../common/guards/service-token.guard';
+import { TrackingTokenGuard } from './tracking-token.guard';
 import { CreateSpatialPositionDto } from './dto/create-spatial-position.dto';
 import { PositionFilterDto } from './dto/position-filter.dto';
 import { SpatialPosition } from './entities/spatial-position.entity';
@@ -24,6 +27,8 @@ export class SpatialPositionsController {
   ) {}
 
   @Post('spatial-positions')
+  @ServiceRoute()
+  @UseGuards(TrackingTokenGuard)
   async create(
     @Body() dto: CreateSpatialPositionDto,
   ): Promise<SpatialPosition> {
@@ -33,6 +38,8 @@ export class SpatialPositionsController {
   }
 
   @Post('spatial-positions/batch')
+  @ServiceRoute()
+  @UseGuards(TrackingTokenGuard)
   async createBatch(@Body() dto: CreatePositionBatchDto): Promise<SpatialPosition[]> {
     const snapshot = await this.tracking.snapshot(dto.positions[0].matchId);
     const positions = await this.positions.createBatch(dto.positions);

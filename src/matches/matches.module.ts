@@ -11,6 +11,7 @@ import { TeamSport } from '../team-sports/entities/team-sport.entity';
 import { Annotation } from '../annotations/entities/annotation.entity';
 import { Scenario } from '../scenarios/entities/scenario.entity';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { MatchStateEvents } from './match-state-events';
 
 /**
  * NestJS module for the matches domain.
@@ -29,7 +30,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     NotificationsModule,
   ],
   controllers: [MatchesController],
-  providers: [MatchesService, MatchMapper],
-  exports: [MatchesService],
+  providers: [MatchesService, MatchMapper, MatchStateEvents],
+  exports: [MatchesService, MatchStateEvents],
 })
 export class MatchesModule {}

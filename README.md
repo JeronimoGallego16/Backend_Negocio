@@ -233,38 +233,87 @@ currently belong to one of the match teams, using the same UTC date convention
 as annotations. An active ball must belong to the match. The backend saves
 the position before broadcasting it. `GET /api/matches/:id/positions` returns
 history, optionally filtered with `ballId` or `playerId`; add `/latest` and
-exactly one filter to retrieve the latest position. `POST /api/spatial-positions/batch`
-accepts `{ "positions": [...] }` for a single match; all positions are validated
-before saving. `GET /api/matches/:id/tracking` returns the sport, teams, current
-players, ball and latest saved positions. A match needs a phase and both teams.
+exactly one filter to retrieve the latest position. `GET /api/matches/:id/tracking`
+returns the sport, teams, current players, ball and latest saved positions.
 
 The Socket.IO namespace `/positions` requires a valid security cookie or an
 `auth.token` JWT and a positive `matchId` query parameter. Security authorizes
-`GET /api/matches/:id/positions` before joining that match's room; `subscribed`
-confirms the join, and `position.updated` carries the saved position. The
-backend revalidates the credential and permission before each delivery and
-disconnects a client when authorization fails. Batch submissions also publish
-`tracking.updated` with the current roster to subscribers authorized for
-`GET /api/matches/:id/tracking`. Configure `FRONTEND_ORIGIN` to
-the frontend origin. `ADMIN` may send positions; `ADMIN` and `CONSULTOR` may
-read them.
+`GET /api/matches/:id/positions` before joining an `ACTIVE` match's room.
+`subscribed` confirms the join; `position.updated` and `tracking.updated`
+provide saved positions and the roster. Credentials are revalidated on delivery.
+When the match leaves `ACTIVE`, `tracking.ended` closes the board. If a match
+is reactivated, spectators may reopen it and simulation resumes from saved data.
+Configure `FRONTEND_ORIGIN` to the frontend origin. `ADMIN` and `CONSULTOR`
+retain read access; user sessions cannot write positions.
 
-The frontend offers a read-only **Live positions** board from the matches page.
-It restores current players' and ball's latest positions and receives updates
-via Socket.IO. Start the business backend and `ms_security`, then run:
+### Automatic position simulator
+
+The simulator uses only the Python standard library (Python 3.10 or later):
 
 ```powershell
-python scripts\send_positions.py --url http://localhost:3000/api/spatial-positions --security-url http://localhost:8181/api --match-id 1 --interval 1
+python -m pip install -r scripts\requirements.txt
+python scripts\send_positions.py
 ```
 
-Use an `ACTIVE` match with a phase, sport and teams. Sign in interactively as
-an authorized administrator with the 2FA code. If there is no ball, the script
-asks before creating one. It generates positions for all current players and
-the ball and asks for a new login when the session expires. Stop with Ctrl+C.
-Non-local endpoints must use HTTPS. Errors stop the script. Existing single-target
-commands using `--ball-id` or `--player-id` and `POSITION_TOKEN` remain supported;
-an externally supplied token cannot be renewed by the script. Never commit or
-share tokens.
+Set the following environment variables in **both** the business backend and
+simulator processes before starting them:
+
+- `TRACKING_SERVICE_TOKEN`: the same strong, randomly generated secret in both
+  processes. Use a secret distinct from every other project secret, including
+  `INTERNAL_SERVICE_TOKEN`. Never commit or share it. The backend fails closed
+  if it is missing or equals `INTERNAL_SERVICE_TOKEN`.
+
+For example, configure the same value in the backend terminal before starting or
+restarting the backend, and in the simulator terminal before starting Python:
+
+```powershell
+$env:TRACKING_SERVICE_TOKEN = '<replace-with-your-strong-secret>'
+```
+
+Simulator-only variables:
+
+- `TRACKING_BACKEND_URL`: backend API base; default `http://localhost:3000/api`.
+  Non-local URLs must use HTTPS.
+- `TRACKING_POLL_INTERVAL`: seconds between spectator checks; default `2`.
+- `TRACKING_SEND_INTERVAL`: seconds between position batches; default `1`.
+- `TRACKING_COORDINATE_MIN` and `TRACKING_COORDINATE_MAX`: movement bounds,
+  default `0` and `100`; both must remain within 0–100.
+- `TRACKING_STEP`: maximum change per coordinate and cycle; default `2`.
+
+Start `ms_security`, the backend and frontend, then start the simulator once in
+its own terminal. It waits until a spectator opens the board, pauses after the
+last viewer leaves and resumes from saved positions when someone returns. Each
+match needs a phase, sport and two teams. A missing ball is created automatically;
+an existing inactive ball must be corrected separately. Logs go to stdout.
+Stop the process with Ctrl+C. A rejected secret stops retries until the process
+is stopped and restarted with corrected configuration; network failures back off.
+
+For sports recognized as football, the simulator uses illustrative team zones,
+gradual movement, and an in-memory simulation of possession and passes. The
+carrier advances toward the opposing end, teammates support the attack, and
+forward passes are preferred. A nearby defender can recover possession near
+the attacking end. These are not real player roles or match events. Other sports
+keep the random movement.
+Positions remain within the configured range, have two decimal places, and move
+at most `TRACKING_STEP` per axis and cycle. When no such coordinate is possible
+(for example, saved positions outside the configured range), that match waits
+and logs a warning while other matches continue. It retries on the next send
+cycle. After an uncertain failed submission, the simulator reloads saved
+positions before retrying. Run only one simulator process per match.
+
+For manual testing without spectators, run `python scripts\send_positions.py
+--match-id 1`; the match must still be `ACTIVE`. The old interactive login,
+`POSITION_TOKEN`, `--ball-id` and `--player-id` modes are no longer supported.
+For later container deployment, provide the backend's reachable service URL rather
+than `localhost` and supply the secret through the deployment's secret manager.
+
+The simulator sends `X-Service-Token` to `GET /api/internal/tracking/matches`
+(active watched match IDs), `POST /api/internal/tracking/matches/:id/prepare`
+(participants and latest positions, creating a missing ball), and
+`POST /api/spatial-positions/batch` (`{ "positions": [...] }`). The legacy
+single-position POST also requires this service token. All write validations
+remain in the backend, which saves before broadcasting. These routes do not
+accept user sessions as an alternative to the service secret.
 
 ## Tournament registrations
 

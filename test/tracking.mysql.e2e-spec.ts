@@ -90,4 +90,26 @@ const isolated = process.env.DB_NAME === 'backend_negocio_test';
     expect(await dataSource.query('SELECT position_id FROM spatial_positions WHERE match_id = ?', [matchId]))
       .toHaveLength(2);
   });
+
+  it('does not save positions when finishing commits while ingestion is waiting', async () => {
+    if (matchId === undefined || ballId === undefined) throw new Error('Missing fixture');
+    await dataSource.query('UPDATE matches SET state = ? WHERE match_id = ?', ['ACTIVE', matchId]);
+    const runner = dataSource.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+    try {
+      await runner.query('UPDATE matches SET state = ? WHERE match_id = ?', ['FINISHED', matchId]);
+      const ingestion = module.get(SpatialPositionsService).create({ matchId, ballId, x: 1, y: 1 });
+      const settled = ingestion.then(() => 'saved', () => 'rejected');
+      expect(await Promise.race([settled, new Promise((resolve) => setTimeout(() => resolve('waiting'), 150))]))
+        .toBe('waiting');
+      await runner.commitTransaction();
+      expect(await settled).toBe('rejected');
+      expect(await dataSource.query('SELECT position_id FROM spatial_positions WHERE match_id = ?', [matchId]))
+        .toHaveLength(2);
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction();
+      await runner.release();
+    }
+  });
 });

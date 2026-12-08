@@ -15,6 +15,7 @@ import { MatchMapper } from './mappers/match.mapper';
 import { Tournament } from '../tournaments/entities/tournament.entity';
 import { Scenario } from '../scenarios/entities/scenario.entity';
 import { MatchNotificationsService } from '../notifications/match-notifications.service';
+import { MatchStateEvents } from './match-state-events';
 
 /**
  * Business logic for managing matches.
@@ -51,6 +52,7 @@ export class MatchesService {
     private readonly scenarioRepository: Repository<Scenario>,
     private readonly matchMapper: MatchMapper,
     private readonly matchNotificationsService: MatchNotificationsService,
+    private readonly stateEvents: MatchStateEvents,
   ) {}
 
   /**
@@ -159,6 +161,7 @@ export class MatchesService {
    */
   async update(id: number, dto: MatchDto): Promise<MatchResponseDto> {
     const match = await this.findMatch(id);
+    const previousState = match.state;
     if (dto.scenarioId != null) {
       await this.assertScenarioExists(dto.scenarioId);
     }
@@ -251,7 +254,10 @@ export class MatchesService {
       awayTeamId,
     );
 
-    const saved = await this.matchRepository.save(match);
+    const saved = await this.matchRepository.save(merged);
+    if (previousState.trim().toUpperCase() !== saved.state.trim().toUpperCase()) {
+      this.stateEvents.changed(saved.matchId, saved.state);
+    }
     const response = this.matchMapper.toResponseDto(saved);
     await this.notifyMatchCreated(response);
     return response;
@@ -302,12 +308,16 @@ export class MatchesService {
       );
     }
 
+    const previousState = match.state;
     match.homeScore = dto.homeScore;
     match.awayScore = dto.awayScore;
     match.state = MatchState.FINISHED;
     match.resultRegistered = true;
 
     const saved = await this.matchRepository.save(match);
+    if (previousState.trim().toUpperCase() !== saved.state.trim().toUpperCase()) {
+      this.stateEvents.changed(saved.matchId, saved.state);
+    }
     const response = this.matchMapper.toResponseDto(saved);
     await this.notifyMatchResultRegistered(response);
     return response;

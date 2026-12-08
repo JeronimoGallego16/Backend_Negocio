@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { ApplicationErrorCode } from '../common/errors/application-error';
 import { MatchResponseDto } from '../matches/dto/match-response.dto';
 import { MatchesService } from '../matches/matches.service';
@@ -21,6 +21,14 @@ describe('SpatialPositionsService', () => {
   const playerTeams = {
     belongsToTeam: jest.fn<PlayerTeamsService['belongsToTeam']>(),
   };
+  const manager = {
+    transaction: async <T>(callback: (manager: EntityManager) => Promise<T>): Promise<T> =>
+      callback({
+        findOne: async () => matches.findOne(7),
+        getRepository: () => positions,
+      } as unknown as EntityManager),
+  };
+  Object.assign(positions, { manager });
   const service = new SpatialPositionsService(
     positions as unknown as Repository<SpatialPosition>,
     balls as unknown as Repository<Ball>,

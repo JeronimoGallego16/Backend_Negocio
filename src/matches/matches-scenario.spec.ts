@@ -8,9 +8,18 @@ import { Scenario } from '../scenarios/entities/scenario.entity';
 import { Team } from '../teams/entities/team.entity';
 import { TeamSport } from '../team-sports/entities/team-sport.entity';
 import { Tournament } from '../tournaments/entities/tournament.entity';
-import { Match } from './entities/match.entity';
+import { MatchNotificationsService } from '../notifications/match-notifications.service';
+import { Match, MatchState } from './entities/match.entity';
 import { MatchMapper } from './mappers/match.mapper';
 import { MatchesService } from './matches.service';
+import { MatchStateEvents } from './match-state-events';
+
+function notificationsMock() {
+  return {
+    notifyMatchCreated: jest.fn<MatchNotificationsService['notifyMatchCreated']>().mockResolvedValue(undefined),
+    notifyMatchResultRegistered: jest.fn<MatchNotificationsService['notifyMatchResultRegistered']>().mockResolvedValue(undefined),
+  };
+}
 
 describe('Match scenario', () => {
   it('maps assigned and removed scenarios to the response', () => {
@@ -40,11 +49,63 @@ describe('Match scenario', () => {
       {} as Repository<Annotation>,
       scenarios as unknown as Repository<Scenario>,
       new MatchMapper(),
+      notificationsMock() as unknown as MatchNotificationsService,
+      new MatchStateEvents(),
     );
     await expect(service.update(1, { scenarioId: 99 })).rejects.toBeInstanceOf(
       ApplicationError,
     );
     expect(matchRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('sends the creation notification after saving a match', async () => {
+    const home = Object.assign(new Team(), { teamId: 4, name: 'Home' });
+    const away = Object.assign(new Team(), { teamId: 5, name: 'Away' });
+    const teams = {
+      findOne: jest.fn<() => Promise<Team | null>>()
+        .mockResolvedValueOnce(home).mockResolvedValueOnce(away)
+        .mockResolvedValueOnce(home).mockResolvedValueOnce(away),
+    };
+    const matches = {
+      save: jest.fn<(entity: Match) => Promise<Match>>()
+        .mockImplementation(async (entity) => Object.assign(entity, { matchId: 7 })),
+    };
+    const phases = {
+      findOne: jest.fn<() => Promise<Phase | null>>().mockResolvedValue(
+        Object.assign(new GroupPhase(), { phaseId: 2, tournamentId: 3 }),
+      ),
+    };
+    const tournaments = {
+      findOne: jest.fn<() => Promise<{ sport: { sportId: number } } | null>>()
+        .mockResolvedValue({ sport: { sportId: 1 } }),
+    };
+    const teamSports = {
+      findOne: jest.fn<() => Promise<TeamSport | null>>().mockResolvedValue(new TeamSport()),
+    };
+    const notifications = notificationsMock();
+    const service = new MatchesService(
+      matches as unknown as Repository<Match>,
+      teams as unknown as Repository<Team>,
+      phases as unknown as Repository<Phase>,
+      teamSports as unknown as Repository<TeamSport>,
+      tournaments as unknown as Repository<Tournament>,
+      {} as Repository<Annotation>,
+      {} as Repository<Scenario>,
+      new MatchMapper(),
+      notifications as unknown as MatchNotificationsService,
+      new MatchStateEvents(),
+    );
+
+    await expect(service.create({
+      duration: '90', state: MatchState.PROGRAMMED, phaseId: 2,
+      homeTeamId: 4, awayTeamId: 5,
+    })).resolves.toMatchObject({ matchId: 7 });
+    expect(notifications.notifyMatchCreated).toHaveBeenCalledWith({
+      matchId: 7, homeTeamId: 4, awayTeamId: 5, homeTeamName: 'Home', awayTeamName: 'Away',
+    });
+    expect(matches.save.mock.invocationCallOrder[0]).toBeLessThan(
+      notifications.notifyMatchCreated.mock.invocationCallOrder[0],
+    );
   });
 
   it('saves an existing scenario on a match', async () => {
@@ -73,21 +134,74 @@ describe('Match scenario', () => {
     );
     tournaments.findOne.mockResolvedValue({ sport: { sportId: 1 } });
     teamSports.findOne.mockResolvedValue(new TeamSport());
+    const events = new MatchStateEvents();
+    const notifications = notificationsMock();
+    const teams = {
+      findOne: jest.fn<() => Promise<Team | null>>().mockResolvedValue(
+        Object.assign(new Team(), { name: 'Team' }),
+      ),
+    };
+    const changed = jest.fn();
+    events.on('changed', changed);
     const service = new MatchesService(
       matches as unknown as Repository<Match>,
-      {} as Repository<Team>,
+      teams as unknown as Repository<Team>,
       {} as Repository<Phase>,
       teamSports as unknown as Repository<TeamSport>,
       tournaments as unknown as Repository<Tournament>,
       {} as Repository<Annotation>,
       scenarios as unknown as Repository<Scenario>,
       new MatchMapper(),
+      notifications as unknown as MatchNotificationsService,
+      events,
     );
     await expect(service.update(1, { scenarioId: 7 })).resolves.toMatchObject({
       scenarioId: 7,
     });
     expect(matches.save).toHaveBeenCalledWith(
       expect.objectContaining({ scenarioId: 7 }),
+    );
+    await service.update(1, { state: MatchState.ACTIVE });
+    expect(changed).toHaveBeenCalledWith(1, 'ACTIVE');
+    expect(notifications.notifyMatchCreated).toHaveBeenCalledTimes(2);
+  });
+
+  it('announces a finished result only after saving it', async () => {
+    const match = Object.assign(new Match(), {
+      matchId: 7, state: 'ACTIVE',
+      phase: Object.assign(new GroupPhase(), { phaseId: 2, tournamentId: 3 }),
+      homeTeam: Object.assign(new Team(), { teamId: 4 }),
+      awayTeam: Object.assign(new Team(), { teamId: 5 }),
+    });
+    const matches = {
+      findOne: jest.fn<() => Promise<Match | null>>().mockResolvedValue(match),
+      save: jest.fn<(entity: Match) => Promise<Match>>().mockImplementation(async (entity) => entity),
+    };
+    const events = new MatchStateEvents();
+    const notifications = notificationsMock();
+    const teams = {
+      findOne: jest.fn<() => Promise<Team | null>>()
+        .mockResolvedValueOnce(Object.assign(new Team(), { name: 'Home' }))
+        .mockResolvedValueOnce(Object.assign(new Team(), { name: 'Away' })),
+    };
+    const changed = jest.fn();
+    events.on('changed', changed);
+    const service = new MatchesService(
+      matches as unknown as Repository<Match>,
+      teams as unknown as Repository<Team>, {} as Repository<Phase>, {} as Repository<TeamSport>,
+      {} as Repository<Tournament>, {} as Repository<Annotation>, {} as Repository<Scenario>,
+      new MatchMapper(), notifications as unknown as MatchNotificationsService, events,
+    );
+    await service.registerResult(7, { homeScore: 1, awayScore: 0 });
+    expect(matches.save).toHaveBeenCalledTimes(1);
+    expect(changed).toHaveBeenCalledWith(7, 'FINISHED');
+    expect(notifications.notifyMatchResultRegistered).toHaveBeenCalledWith({
+      matchId: 7, homeTeamId: 4, awayTeamId: 5,
+      homeTeamName: 'Home', awayTeamName: 'Away', homeScore: 1, awayScore: 0,
+    });
+    expect(matches.save.mock.invocationCallOrder[0]).toBeLessThan(changed.mock.invocationCallOrder[0]);
+    expect(changed.mock.invocationCallOrder[0]).toBeLessThan(
+      notifications.notifyMatchResultRegistered.mock.invocationCallOrder[0],
     );
   });
 });
