@@ -4,6 +4,11 @@ import axios from 'axios';
 import { Purchase, PurchaseStatus } from './entities/purchase.entity';
 import { PurchasesService } from './purchases.service';
 
+const EPAYCO_MIN_AMOUNT = 5_000;
+const EPAYCO_MAX_AMOUNT = 200_000;
+const EPAYCO_AMOUNT_RANGE_ERROR =
+  'El monto total de la compra debe estar entre COP 5.000 y COP 200.000 para pagar con ePayco.';
+
 @Injectable()
 export class EpaycoCheckoutService {
   private readonly logger = new Logger(EpaycoCheckoutService.name);
@@ -27,6 +32,15 @@ export class EpaycoCheckoutService {
 
     const purchase = await this.purchases.findOwn(userId, reference);
     this.assertAvailable(purchase);
+    const amount = Number(purchase.totalAmount);
+    if (
+      !Number.isFinite(amount) ||
+      amount < EPAYCO_MIN_AMOUNT ||
+      amount > EPAYCO_MAX_AMOUNT
+    ) {
+      throw new ConflictException(EPAYCO_AMOUNT_RANGE_ERROR);
+    }
+
     let sessionId: unknown;
     try {
       const login = await axios.post<unknown>('https://apify.epayco.co/login', {}, {
@@ -45,7 +59,7 @@ export class EpaycoCheckoutService {
           checkout_version: '2',
           name: 'Entradas para partido',
           currency: purchase.currency,
-          amount: Number(purchase.totalAmount),
+          amount,
           invoice: purchase.reference,
           confirmation,
           method: 'POST',

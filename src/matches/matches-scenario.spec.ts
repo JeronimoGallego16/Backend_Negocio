@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import { Repository } from 'typeorm';
 import { Annotation } from '../annotations/entities/annotation.entity';
+import { AnnotationResponseDto } from '../annotations/dto/annotation-response.dto';
 import { ApplicationError } from '../common/errors/application-error';
 import { Phase } from '../phases/entities/phase.entity';
 import { GroupPhase } from '../phases/entities/group-phase.entity';
@@ -13,10 +14,12 @@ import { Match, MatchState } from './entities/match.entity';
 import { MatchMapper } from './mappers/match.mapper';
 import { MatchesService } from './matches.service';
 import { MatchStateEvents } from './match-state-events';
+import { MatchResponseDto } from './dto/match-response.dto';
 
 function notificationsMock() {
   return {
     notifyMatchCreated: jest.fn<MatchNotificationsService['notifyMatchCreated']>().mockResolvedValue(undefined),
+    notifyAnnotationRegistered: jest.fn<MatchNotificationsService['notifyAnnotationRegistered']>().mockResolvedValue(undefined),
     notifyMatchResultRegistered: jest.fn<MatchNotificationsService['notifyMatchResultRegistered']>().mockResolvedValue(undefined),
   };
 }
@@ -106,6 +109,49 @@ describe('Match scenario', () => {
     expect(matches.save.mock.invocationCallOrder[0]).toBeLessThan(
       notifications.notifyMatchCreated.mock.invocationCallOrder[0],
     );
+  });
+
+  it('sends annotation text and resolved team names in the notification', async () => {
+    const teams = {
+      findOne: jest.fn<() => Promise<Team | null>>()
+        .mockResolvedValueOnce(Object.assign(new Team(), { name: 'Home' }))
+        .mockResolvedValueOnce(Object.assign(new Team(), { name: 'Away' })),
+    };
+    const notifications = notificationsMock();
+    const service = new MatchesService(
+      {} as Repository<Match>,
+      teams as unknown as Repository<Team>,
+      {} as Repository<Phase>,
+      {} as Repository<TeamSport>,
+      {} as Repository<Tournament>,
+      {} as Repository<Annotation>,
+      {} as Repository<Scenario>,
+      new MatchMapper(),
+      notifications as unknown as MatchNotificationsService,
+      new MatchStateEvents(),
+    );
+
+    await service.notifyAnnotationRegistered(
+      Object.assign(new MatchResponseDto(), {
+        matchId: 7,
+        homeTeamId: 4,
+        awayTeamId: 5,
+      }),
+      Object.assign(new AnnotationResponseDto(), {
+        annotationId: 13,
+        type: 'Gol',
+      }),
+    );
+
+    expect(notifications.notifyAnnotationRegistered).toHaveBeenCalledWith({
+      matchId: 7,
+      homeTeamId: 4,
+      awayTeamId: 5,
+      homeTeamName: 'Home',
+      awayTeamName: 'Away',
+      annotationId: 13,
+      annotationText: 'Gol',
+    });
   });
 
   it('saves an existing scenario on a match', async () => {

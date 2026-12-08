@@ -46,6 +46,41 @@ describe('EpaycoCheckoutService', () => {
     await expect(service.create(17, reference)).rejects.toMatchObject({ status: 503 });
   });
 
+  it.each(['4999.99', '200000.01', 'NaN', 'Infinity'])(
+    'explains and rejects unsupported ePayco totals before calling the provider (%s)',
+    async (totalAmount) => {
+      findOwn.mockResolvedValueOnce({ ...purchase, totalAmount });
+      const post = jest.spyOn(axios, 'post');
+
+      await expect(service.create(17, reference)).rejects.toMatchObject({
+        status: 409,
+        message:
+          'El monto total de la compra debe estar entre COP 5.000 y COP 200.000 para pagar con ePayco.',
+      });
+
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['5000', '200000'])(
+    'accepts the ePayco total boundary %s',
+    async (totalAmount) => {
+      const post = jest.spyOn(axios, 'post')
+        .mockResolvedValueOnce({ data: { token: 'provider-token' } })
+        .mockResolvedValueOnce({ data: { success: true, data: { sessionId: 'session-123' } } });
+      findOwn.mockResolvedValueOnce({ ...purchase, totalAmount });
+
+      await expect(service.create(17, reference)).resolves.toEqual({
+        sessionId: 'session-123',
+        test: true,
+      });
+      expect(post).toHaveBeenNthCalledWith(2,
+        'https://apify.epayco.co/payment/session/create',
+        expect.objectContaining({ amount: Number(totalAmount) }),
+        expect.any(Object));
+    },
+  );
+
   it('does not return a session if the purchase changed during provider requests', async () => {
     jest.spyOn(axios, 'post')
       .mockResolvedValueOnce({ data: { token: 'provider-token' } })

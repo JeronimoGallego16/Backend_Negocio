@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApplicationErrors } from '../common/errors/application-error';
@@ -11,12 +11,9 @@ import { Annotation } from './entities/annotation.entity';
 import { AnnotationMapper } from './mappers/annotation.mapper';
 import { AnnotationsRepository } from './repositories/annotations.repository';
 import { MatchesService } from '../matches/matches.service';
-import { MatchNotificationsService } from '../notifications/match-notifications.service';
 
 @Injectable()
 export class AnnotationsService {
-  private readonly logger = new Logger(AnnotationsService.name);
-
   constructor(
     @InjectRepository(Annotation)
     private readonly annotationRepository: Repository<Annotation>,
@@ -25,7 +22,6 @@ export class AnnotationsService {
     private readonly playersService: PlayersService,
     private readonly playerTeamsService: PlayerTeamsService,
     private readonly annotationMapper: AnnotationMapper,
-    private readonly matchNotificationsService: MatchNotificationsService,
   ) {}
 
   async create(
@@ -84,7 +80,7 @@ export class AnnotationsService {
       throw new Error('Saved scoring record could not be reloaded');
     }
     const response = this.annotationMapper.toResponseDto(reloaded);
-    await this.notifyAnnotationRegistered(matchId, response.annotationId);
+    await this.matchesService.notifyAnnotationRegistered(match, response);
     return response;
   }
 
@@ -130,22 +126,4 @@ export class AnnotationsService {
     await this.annotationRepository.save(annotation);
   }
 
-  /**
-   * Dispatches a best-effort annotation-registered notification.
-   *
-   * @param matchId - Match identifier.
-   * @param annotationId - Annotation identifier.
-   * @returns A promise that resolves when the notification attempt completes.
-   */
-  private async notifyAnnotationRegistered(
-    matchId: number,
-    annotationId: number,
-  ): Promise<void> {
-    try {
-      await this.matchNotificationsService.notifyAnnotationRegistered(matchId, annotationId);
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'unknown error';
-      this.logger.warn(`Annotation notification failed for match ${matchId}: ${message}`);
-    }
-  }
 }

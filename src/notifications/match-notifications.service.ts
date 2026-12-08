@@ -49,17 +49,33 @@ export class MatchNotificationsService {
   /**
    * Notifies an annotation-registered event.
    *
-   * @param matchId - Match identifier.
-   * @param annotationId - Annotation identifier.
+   * @param annotation - Match and annotation data to include in the event.
    * @returns A promise that resolves when the notification attempt completes.
    */
-  async notifyAnnotationRegistered(matchId: number, annotationId: number): Promise<void> {
-    const audience = await this.audienceService.getMatchTicketHoldersAudience(matchId);
+  async notifyAnnotationRegistered(annotation: {
+    matchId: number;
+    homeTeamId: number | null;
+    awayTeamId: number | null;
+    homeTeamName: string | null;
+    awayTeamName: string | null;
+    annotationId: number;
+    annotationText: string;
+  }): Promise<void> {
+    const audience = await this.audienceService.getMatchTicketHoldersAudience(
+      annotation.matchId,
+    );
     await this.dispatchIfNeeded({
       eventType: MatchNotificationEventType.ANNOTATION_REGISTERED,
-      matchId,
+      matchId: annotation.matchId,
       recipientUserIds: audience.recipientUserIds,
-      context: { annotationId },
+      context: {
+        homeTeamId: annotation.homeTeamId,
+        awayTeamId: annotation.awayTeamId,
+        homeTeamName: annotation.homeTeamName,
+        awayTeamName: annotation.awayTeamName,
+        annotationId: annotation.annotationId,
+        annotationText: annotation.annotationText,
+      },
     });
   }
 
