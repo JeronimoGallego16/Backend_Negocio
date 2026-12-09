@@ -2,11 +2,11 @@
   "info": {
     "_postman_id": "67867f1e-1ec7-4e20-a101-854f5fa6e89a",
     "name": "Backend Negocio - API completa",
-    "description": "Colección de endpoints del backend. Los nombres de las carpetas coinciden exactamente con los directorios de dominio en src. baseUrl ya incluye el prefijo global /api. Las carpetas nuevas requieren un JWT valido en la variable authToken; algunas operaciones requieren permisos ADMIN. Los POST guardan IDs de respuesta en variables de colección. Las solicitudes DELETE y la finalización del partido son destructivas o dependen del orden; ejecútalas manualmente después de probar las operaciones relacionadas.",
+    "description": "Colección de endpoints del backend. Los nombres de las carpetas coinciden exactamente con los directorios de dominio en src. baseUrl usa el acceso de Docker por Nginx en localhost y conserva el prefijo global /api. Las carpetas nuevas requieren un JWT valido en la variable authToken; algunas operaciones requieren permisos ADMIN. Los POST guardan IDs de respuesta en variables de colección. Las solicitudes DELETE y la finalización del partido son destructivas o dependen del orden; ejecútalas manualmente después de probar las operaciones relacionadas.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:3000/api", "type": "string" },
+    { "key": "baseUrl", "value": "http://localhost/api/negocio/api", "type": "string" },
     { "key": "runSuffix", "value": "postman-test", "type": "string" },
     { "key": "sportId", "value": "", "type": "string" },
     { "key": "teamAId", "value": "", "type": "string" },
@@ -48,7 +48,7 @@
       "name": "GET - Ruta raíz",
       "request": {
         "method": "GET",
-        "url": "http://localhost:3000/"
+        "url": "http://localhost/api/negocio/"
       }
     },
     {
