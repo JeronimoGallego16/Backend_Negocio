@@ -16,6 +16,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY --from=build /app/dist ./dist
+COPY docker-migrations.cjs ./
 USER node
 EXPOSE 3000
 CMD ["node", "dist/main"]

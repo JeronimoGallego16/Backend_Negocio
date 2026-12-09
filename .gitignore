@@ -46,6 +46,7 @@ lerna-debug.log*
 .env.production.local
 .env.local
 .env.test.local
+.env.docker
 
 # temp directory
 .temp
@@ -64,6 +65,7 @@ AGENTS.md
 /tutorials
 /TEXTO PARA ENTENDER
 /docs
+/docker
 
 # Markdown files, except the README
 *.md

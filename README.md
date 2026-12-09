@@ -727,3 +727,90 @@ implementada para las anotaciones. Se usa la fecha UTC actual para comprobar
 la vinculación del jugador: `Match` tiene equipos local y visitante, pero
 todavía no tiene fecha propia. Existe una pantalla de anotaciones en el
 frontend. Las notificaciones por anotación siguen pendientes de integración.
+# Docker Compose
+
+The Compose stack uses Docker Desktop, one MySQL 8 instance with two isolated
+schemas, and Nginx at `http://localhost`. Its files are in the sibling
+`despliegue-docker` directory, outside this repository. From this repository's
+root, switch to that directory in PowerShell:
+
+```powershell
+Set-Location -LiteralPath '..\..\despliegue-docker'
+if (-not (Test-Path -LiteralPath '.env.docker')) {
+    Copy-Item .env.docker.example .env.docker
+}
+```
+
+Edit `.env.docker` before starting. Replace all placeholders with strong,
+distinct secrets. The three MySQL passwords may contain only letters, digits,
+underscores and hyphens. Keep the file private and do not commit it.
+Configure the Gmail sender and Firebase project ID.
+For Gmail delivery, the notification project's `credentials` directory must
+already contain a working OAuth client and authorized token. The existing
+`firebase-credentials.json` is mounted read-only into the security container.
+These credential files are not included in images.
+
+The files `..\PROYECTO 2\Backend_Negocio\docker\mysql\init\01-negocio_db.sql`
+and `..\PROYECTO 2\Backend_Negocio\docker\mysql\init\02-security_ms_db_martes.sql`
+must exist locally. On the
+first start of a **new** MySQL volume, the first dump is imported as
+`negocio_db` and the second as `security_ms_db_martes`; the originals are not
+modified. The import runs only on an empty volume, and migrations then bring
+the business schema up to date. MySQL is not exposed on the host and the local
+Workbench databases are not modified. The existing security `uploads`
+directory is mounted so previously uploaded profile images remain available.
+Use `iniciar-docker.ps1` rather than running `docker compose up` directly.
+It generates new business, chat and tracking tokens for each start. It creates
+the notification and 2FA secret files in the notification project if missing,
+or reuses the existing files, as the local startup does. Notifications and
+security read the shared token from that file; notifications reads its 2FA
+secret from the other file. These internal tokens do not need to be entered in
+`.env.docker`; older values there are ignored or overridden by the launcher.
+The launcher also reuses the local security service's JWT configuration and
+the existing ngrok configuration, including the Windows Store location. It
+does not embed those values in images. If ngrok uses a nonstandard location,
+set `NGROK_CONFIG_PATH` in your Windows environment to that file before
+starting. The local JWT fallback is intended for development; configure a
+strong `JWT_SECRET` in the Windows environment for production.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\iniciar-docker.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\iniciar-docker.ps1 -Action ps
+powershell -NoProfile -ExecutionPolicy Bypass -File .\iniciar-docker.ps1 -Action logs
+```
+
+Open `http://localhost`. API paths are `/api/security/api/`,
+`/api/negocio/api/`, and `/api/notificaciones/`; Socket.IO is proxied through
+`/socket.io/`. The Python position simulator shares the business container's
+network namespace and uses its loopback interface, preserving its HTTPS
+restriction for remote hosts.
+
+ngrok exposes only business API paths, not the frontend, security service or
+database. Obtain its public HTTPS URL from:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\iniciar-docker.ps1 -Action ngrok
+```
+
+For ePayco sandbox checkout, configure the ePayco values in `.env.docker` and
+set `EPAYCO_CONFIRMATION_URL` to
+`https://<ngrok-host>/api/payments/epayco/confirmation`. Restart the stack
+after editing the file:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\iniciar-docker.ps1
+```
+
+If ngrok assigns a different URL after a restart, update the confirmation URL
+and restart the stack again. Gmail, Firebase, ngrok and ePayco require
+valid external credentials and network access.
+
+Stop the stack without deleting persistent data:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\iniciar-docker.ps1 -Action down
+```
+
+Do not use `down -v` unless you deliberately want to delete the MySQL volume.
+Changing a dump or database password does not reinitialize an existing volume;
+plan a separate, backed-up database migration or credential rotation instead.
