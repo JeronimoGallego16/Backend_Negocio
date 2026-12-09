@@ -4,6 +4,7 @@ import { EntityManager, Repository } from 'typeorm';
 import { LocalityStatus } from '../../localities/entities/locality.entity';
 import { Match, MatchState } from '../../matches/entities/match.entity';
 import {
+  PaymentTransaction,
   PaymentTransactionStatus,
 } from '../entities/payment-transaction.entity';
 import { Purchase, PurchaseStatus } from '../entities/purchase.entity';
@@ -155,6 +156,108 @@ export class PurchasesRepository {
         PurchaseStatus.REVIEW_REQUIRED,
         PurchaseStatus.PENDING_PAYMENT,
       ],
+    );
+  }
+
+  /**
+   * Locks and reads the capacity of a locality during payment settlement.
+   *
+   * @param manager - Transaction entity manager.
+   * @param localityId - Locality identifier.
+   * @returns The locality capacity, if it exists.
+   */
+  findLocalityCapacityForSettlement(
+    manager: EntityManager,
+    localityId: number,
+  ): Promise<Array<{ capacity: number }>> {
+    return manager.query(
+      'SELECT capacity FROM localities WHERE locality_id = ? FOR UPDATE',
+      [localityId],
+    );
+  }
+
+  /**
+   * Reads reserved quantity excluding the purchase being settled.
+   *
+   * @param manager - Transaction entity manager.
+   * @param matchId - Match identifier.
+   * @param localityId - Locality identifier.
+   * @param excludePurchaseId - Purchase identifier to exclude.
+   * @returns The reserved ticket quantity as returned by MySQL.
+   */
+  findReservedQuantityExcludingPurchase(
+    manager: EntityManager,
+    matchId: number,
+    localityId: number,
+    excludePurchaseId: number,
+  ): Promise<Array<{ reserved: string }>> {
+    return manager.query(
+      `SELECT COALESCE(SUM(quantity), 0) AS reserved
+       FROM purchases
+       WHERE match_id = ? AND locality_id = ? AND purchase_id <> ?
+         AND (status = ? OR (status = ? AND paid_at IS NOT NULL)
+           OR (status = ? AND expires_at > UTC_TIMESTAMP()))`,
+      [
+        matchId,
+        localityId,
+        excludePurchaseId,
+        PurchaseStatus.PAID,
+        PurchaseStatus.REVIEW_REQUIRED,
+        PurchaseStatus.PENDING_PAYMENT,
+      ],
+    );
+  }
+
+  /**
+   * Inserts a payment transaction with the database's UTC timestamp.
+   *
+   * @param manager - Transaction entity manager.
+   * @param transaction - Payment transaction data to persist.
+   * @returns The insert result.
+   */
+  insertPaymentTransaction(
+    manager: EntityManager,
+    transaction: Pick<
+      PaymentTransaction,
+      | 'purchaseId'
+      | 'providerReference'
+      | 'providerTransactionId'
+      | 'amount'
+      | 'currency'
+      | 'status'
+      | 'providerResponseCode'
+    >,
+  ): Promise<unknown> {
+    return manager.query(
+      `INSERT INTO payment_transactions
+       (purchase_id, provider_reference, provider_transaction_id, amount, currency, status, provider_response_code, recorded_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
+      [
+        transaction.purchaseId,
+        transaction.providerReference,
+        transaction.providerTransactionId,
+        transaction.amount,
+        transaction.currency,
+        transaction.status,
+        transaction.providerResponseCode,
+      ],
+    );
+  }
+
+  /**
+   * Marks a purchase paid using the database's UTC timestamp.
+   *
+   * @param manager - Transaction entity manager.
+   * @param purchaseId - Purchase identifier.
+   * @returns The update result.
+   */
+  markPurchasePaid(
+    manager: EntityManager,
+    purchaseId: number,
+  ): Promise<unknown> {
+    return manager.query(
+      'UPDATE purchases SET status = ?, paid_at = UTC_TIMESTAMP() WHERE purchase_id = ?',
+      [PurchaseStatus.PAID, purchaseId],
     );
   }
 
